@@ -1,0 +1,289 @@
+export interface Entry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  isSymlink: boolean;
+  size: number;
+  modified: number;
+  created: number;
+  isHidden: boolean;
+  readonly: boolean;
+  extension: string;
+}
+
+export interface Crumb {
+  name: string;
+  path: string;
+}
+
+export interface DirListing {
+  path: string;
+  breadcrumb: Crumb[];
+  entries: Entry[];
+}
+
+export interface Place {
+  name: string;
+  path: string;
+  icon: string;
+}
+
+export interface Volume {
+  name: string;
+  path: string;
+  total: number;
+  available: number;
+  removable: boolean;
+  ejectable: boolean;
+}
+
+export interface SidebarData {
+  places: Place[];
+  volumes: Volume[];
+}
+
+export interface FileProps {
+  name: string;
+  path: string;
+  isDir: boolean;
+  isSymlink: boolean;
+  symlinkTarget: string | null;
+  size: number;
+  diskUsage: number;
+  entries: number;
+  created: number;
+  modified: number;
+  accessed: number;
+  hidden: boolean;
+  readonly: boolean;
+  mode: string;
+  extension: string;
+  tags: string[];
+  comment: string;
+}
+
+export interface TrashEntry {
+  id: string;
+  name: string;
+  trashedPath: string;
+  originalPath: string;
+  size: number;
+  isDir: boolean;
+  deletedAt: number;
+}
+
+export interface Conflict {
+  source: string;
+  target: string;
+  name: string;
+  isDir: boolean;
+  same: boolean;
+}
+
+export type ConflictPolicy = 'replace' | 'skip' | 'keepBoth';
+
+export interface TransferProgress {
+  taskId: string;
+  status: 'running' | 'paused' | 'done' | 'cancelled' | 'error';
+  op: string;
+  currentName: string;
+  index: number;
+  total: number;
+  bytesDone: number;
+  bytesTotal: number;
+  speed: number;
+  error: string | null;
+  dest: string;
+  doneItems: number;
+  failedItems: number;
+}
+
+export interface SearchHit {
+  name: string;
+  path: string;
+  parent: string;
+  isDir: boolean;
+  size: number;
+  modified: number;
+}
+
+export interface AppItem {
+  name: string;
+  path: string;
+}
+
+export interface HistoryStatus {
+  canUndo: boolean;
+  canRedo: boolean;
+}
+
+export interface HistoryResult {
+  message: string;
+  status: HistoryStatus;
+}
+
+export interface ClipboardFiles {
+  paths: string[];
+  cut: boolean;
+}
+
+export interface AppError {
+  code: string;
+  message: string;
+}
+
+export type SortKey = 'name' | 'modified' | 'created' | 'type' | 'size';
+export type SortOrder = 'asc' | 'desc';
+export type ViewMode = 'details' | 'icons';
+export type IconSize = 'sm' | 'md' | 'lg' | 'xl';
+
+export type AttrFilterKind =
+  | 'folder'
+  | 'document'
+  | 'image'
+  | 'video'
+  | 'audio'
+  | 'archive'
+  | 'code'
+  | 'app'
+  | 'other';
+export type AttrFilterDateMode =
+  | 'any'
+  | 'today'
+  | '7d'
+  | '30d'
+  | 'year'
+  | 'month'
+  | 'range';
+export interface DateAttrFilter {
+  mode: AttrFilterDateMode;
+  year: number | null;
+  month: number | null;
+  start: number | null;
+  end: number | null;
+}
+export interface AttrFilter {
+  kinds: AttrFilterKind[];
+  nameRegex: string;
+  extensions: string;
+  modified: DateAttrFilter;
+  created: DateAttrFilter;
+  minSizeMb: number | null;
+  maxSizeMb: number | null;
+}
+
+export interface ColumnVisibility {
+  modified: boolean;
+  type: boolean;
+  size: boolean;
+}
+
+export interface ColumnWidths {
+  name: number;
+  modified: number;
+  parent: number;
+  type: number;
+  size: number;
+}
+
+export interface Settings {
+  theme: 'light' | 'dark' | 'system';
+  showHidden: boolean;
+  showExtensions: boolean;
+  unit1024: boolean;
+  deleteConfirm: boolean;
+  foldersFirst: boolean;
+  trashAutoPurge: boolean;
+  viewMode: ViewMode;
+  iconSize: IconSize;
+  columnVisibility: ColumnVisibility;
+  columnWidths: ColumnWidths;
+  sidebarWidth: number;
+  previewVisible: boolean;
+  previewWidth: number;
+  transferAutoClose: boolean;
+  transferAutoCloseDelay: number;
+  recentPaths: string[];
+  recentFiles: string[];
+  accentColor: string;
+  density: 'normal' | 'compact';
+  fontSize: 'small' | 'medium' | 'large' | 'xlarge';
+  fontFamily: 'system' | 'pingfang' | 'heiti' | 'songti' | 'kaiti' | 'yahei' | 'mono';
+  recentEnabled: boolean;
+  historyEnabled: boolean;
+  language: 'system' | 'zh-CN' | 'en-US';
+  toolbarStyle: 'command' | 'ribbon';
+  keymapPreset: 'windows' | 'mac';
+  customShortcuts: Record<string, string>;
+  dualPane: boolean;
+  paneRatio: number;
+  secondaryPath: string;
+  pinnedPaths: string[];
+  sortByDir: Record<string, { key: SortKey; order: SortOrder }>;
+}
+
+export interface ConflictDialogState {
+  op: 'copy' | 'move';
+  sources: string[];
+  dest: string;
+  conflicts: Conflict[];
+}
+
+export interface SavedTab {
+  path: string;
+}
+
+export interface WindowState {
+  tabs?: SavedTab[];
+  activeIndex?: number;
+  bounds?: { x: number; y: number; width: number; height: number; maximized?: boolean };
+}
+export interface ArchiveEntry {
+  name: string;
+  size: number;
+  compressedSize: number;
+  modified: number;
+  isDir: boolean;
+  encrypted: boolean;
+}
+
+export interface TextPreview {
+  content: string;
+  truncated: boolean;
+  size: number;
+  binary: boolean;
+}
+
+export interface DupProgress {
+  id: string;
+  phase: string;
+  scanned: number;
+  total: number;
+  current: string;
+  hashed: number;
+}
+
+export interface DupGroup {
+  hash: string;
+  size: number;
+  files: string[];
+}
+
+export interface DupDone {
+  id: string;
+  groups: DupGroup[];
+  totalWasted: number;
+  cancelled: boolean;
+}
+
+export interface HistoryEntry {
+  id: number;
+  time: number;
+  description: string;
+  kind: string;
+}
+
+export interface HistoryLogResult {
+  entries: HistoryEntry[];
+  status: { canUndo: boolean; canRedo: boolean };
+}

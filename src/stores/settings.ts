@@ -1,0 +1,182 @@
+import { defineStore } from 'pinia';
+import { computed, reactive, ref, watch } from 'vue';
+import type { Settings, SortKey, SortOrder } from '../types';
+import { api } from '../services/api';
+import { isFontFamilyKey, isFontSizeKey } from '../utils/font';
+import { isLocaleValue, resolveLocale, setLocale } from '../utils/i18n';
+
+export const DEFAULT_SETTINGS: Settings = {
+  theme: 'system',
+  showHidden: false,
+  showExtensions: true,
+  unit1024: true,
+  deleteConfirm: true,
+  foldersFirst: false,
+  trashAutoPurge: false,
+  viewMode: 'details',
+  iconSize: 'md',
+  columnVisibility: { modified: true, type: true, size: true },
+  columnWidths: { name: 340, modified: 170, parent: 260, type: 140, size: 110 },
+  sidebarWidth: 220,
+  previewVisible: true,
+  previewWidth: 320,
+  transferAutoClose: true,
+  transferAutoCloseDelay: 5000,
+  recentPaths: [],
+  recentFiles: [],
+  accentColor: '#0078d4',
+  density: 'normal',
+  fontSize: 'medium',
+  fontFamily: 'system',
+  recentEnabled: true,
+  historyEnabled: true,
+  language: 'system',
+  toolbarStyle: 'command',
+  keymapPreset: 'windows',
+  customShortcuts: {},
+  dualPane: false,
+  paneRatio: 0.5,
+  secondaryPath: '',
+  pinnedPaths: [],
+  sortByDir: {},
+};
+
+export const useSettingsStore = defineStore('settings', () => {
+  const settings = reactive<Settings>(structuredClone(DEFAULT_SETTINGS));
+  const loaded = ref(false);
+  const systemDark = ref(
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : false
+  );
+
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    mq.addEventListener?.('change', (e) => {
+      systemDark.value = e.matches;
+    });
+  }
+
+  const isDark = computed(() => {
+    if (settings.theme === 'dark') return true;
+    if (settings.theme === 'light') return false;
+    return systemDark.value;
+  });
+
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function scheduleSave() {
+    if (!loaded.value) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      api.saveSettings(JSON.parse(JSON.stringify(settings))).catch(() => {});
+    }, 250);
+  }
+
+  async function load() {
+    if (loaded.value) return;
+    try {
+      const raw = (await api.loadSettings()) as Partial<Settings> | null;
+      if (raw && typeof raw === 'object') {
+        const merged: Settings = {
+          ...structuredClone(DEFAULT_SETTINGS),
+          ...raw,
+          columnVisibility: {
+            ...DEFAULT_SETTINGS.columnVisibility,
+            ...(raw.columnVisibility || {}),
+          },
+          columnWidths: { ...DEFAULT_SETTINGS.columnWidths, ...(raw.columnWidths || {}) },
+          previewVisible: raw.previewVisible !== false,
+          previewWidth:
+            typeof raw.previewWidth === 'number' && raw.previewWidth >= 220
+              ? raw.previewWidth
+              : DEFAULT_SETTINGS.previewWidth,
+          foldersFirst: raw.foldersFirst === true,
+          trashAutoPurge: raw.trashAutoPurge === true,
+          transferAutoClose: raw.transferAutoClose !== false,
+          transferAutoCloseDelay:
+            typeof raw.transferAutoCloseDelay === 'number' && raw.transferAutoCloseDelay > 0
+              ? raw.transferAutoCloseDelay
+              : DEFAULT_SETTINGS.transferAutoCloseDelay,
+          recentPaths: Array.isArray(raw.recentPaths) ? raw.recentPaths : [],
+          recentFiles: Array.isArray(raw.recentFiles) ? raw.recentFiles : [],
+          accentColor:
+            typeof raw.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.accentColor)
+              ? raw.accentColor
+              : DEFAULT_SETTINGS.accentColor,
+          density: raw.density === 'compact' ? 'compact' : 'normal',
+          fontSize: isFontSizeKey(raw.fontSize) ? raw.fontSize : 'medium',
+          fontFamily: isFontFamilyKey(raw.fontFamily) ? raw.fontFamily : 'system',
+          recentEnabled: raw.recentEnabled !== false,
+          historyEnabled: raw.historyEnabled !== false,
+          language: isLocaleValue(raw.language) ? raw.language : 'system',
+          toolbarStyle: raw.toolbarStyle === 'ribbon' ? 'ribbon' : 'command',
+          keymapPreset: raw.keymapPreset === 'mac' ? 'mac' : 'windows',
+          customShortcuts:
+            raw.customShortcuts && typeof raw.customShortcuts === 'object'
+              ? { ...raw.customShortcuts }
+              : {},
+          dualPane: raw.dualPane === true,
+          paneRatio:
+            typeof raw.paneRatio === 'number' && raw.paneRatio >= 0.2 && raw.paneRatio <= 0.8
+              ? raw.paneRatio
+              : 0.5,
+          secondaryPath: typeof raw.secondaryPath === 'string' ? raw.secondaryPath : '',
+          pinnedPaths: Array.isArray(raw.pinnedPaths) ? raw.pinnedPaths : [],
+          sortByDir: raw.sortByDir || {},
+        };
+        Object.assign(settings, merged);
+      }
+    } catch {
+      // 使用默认设置
+    }
+    loaded.value = true;
+    if (!settings.recentEnabled) {
+      settings.recentPaths = [];
+      settings.recentFiles = [];
+    }
+    api.setHistoryRecording(settings.historyEnabled).catch(() => {});
+    const applyLanguage = () => {
+      const effective = resolveLocale(settings.language);
+      setLocale(effective);
+      api.setAppLanguage(effective).catch(() => {});
+    };
+    applyLanguage();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('languagechange', () => {
+        if (settings.language === 'system') applyLanguage();
+      });
+    }
+    watch(settings, scheduleSave, { deep: true });
+    watch(
+      () => settings.language,
+      () => applyLanguage()
+    );
+    watch(
+      () => settings.recentEnabled,
+      (enabled) => {
+        if (!enabled) {
+          settings.recentPaths = [];
+          settings.recentFiles = [];
+        }
+      }
+    );
+    watch(
+      () => settings.historyEnabled,
+      (enabled) => {
+        api.setHistoryRecording(enabled).catch(() => {});
+      }
+    );
+  }
+
+  function getSortForDir(path: string): { key: SortKey; order: SortOrder } {
+    return settings.sortByDir[path] || { key: 'name', order: 'asc' };
+  }
+
+  function setSortForDir(path: string, key: SortKey, order: SortOrder) {
+    if (!path || path === 'trash://') return;
+    settings.sortByDir[path] = { key, order };
+  }
+
+  return { settings, loaded, isDark, load, getSortForDir, setSortForDir };
+});

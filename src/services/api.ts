@@ -1,0 +1,192 @@
+import { invoke } from '@tauri-apps/api/core';
+import { convertFileSrc } from '@tauri-apps/api/core';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import type {
+  AppItem,
+  ArchiveEntry,
+  HistoryLogResult,
+  TextPreview,
+  ClipboardFiles,
+  Conflict,
+  DirListing,
+  FileProps,
+  HistoryResult,
+  HistoryStatus,
+  SidebarData,
+  TrashEntry,
+} from '../types';
+
+export const api = {
+  logClient: (message: string) => invoke<void>('client_log', { message }),
+  setAppLanguage: (language: string) => invoke<void>('set_app_language', { language }),
+  beginFileDrag: (paths: string[]) => invoke<void>('begin_file_drag', { paths }),
+  getHome: () => invoke<string>('get_home'),
+  listDir: (path: string) => invoke<DirListing>('list_dir', { path }),
+  getSidebar: () => invoke<SidebarData>('get_sidebar'),
+  listShared: () => invoke<import('../types').Entry[]>('list_shared'),
+  ejectVolume: (path: string) => invoke<void>('eject_volume', { path }),
+  completePath: (input: string) => invoke<string[]>('complete_path', { input }),
+  getProperties: (path: string) => invoke<FileProps>('get_properties', { path }),
+  createFolder: (parent: string, name: string) => invoke<string>('create_folder', { parent, name }),
+  createFile: (parent: string, name: string) => invoke<string>('create_file', { parent, name }),
+  renamePath: (path: string, newName: string) =>
+    invoke<string>('rename_path', { path, newName }),
+  createSymlink: (target: string, dir: string) =>
+    invoke<string>('create_symlink', { target, dir }),
+  planTransfer: (sources: string[], dest: string, op: 'copy' | 'move') =>
+    invoke<Conflict[]>('plan_transfer', { sources, dest, op }),
+  startTransfer: (req: {
+    op: string;
+    sources: string[];
+    dest: string;
+    decisions: Record<string, string>;
+  }) => invoke<string>('start_transfer', { req }),
+  pauseTask: (taskId: string, pause: boolean) =>
+    invoke<void>('pause_task', { taskId, pause }),
+  cancelTask: (taskId: string) => invoke<void>('cancel_task', { taskId }),
+  trashDelete: (paths: string[]) => invoke<TrashEntry[]>('trash_delete', { paths }),
+  trashList: () => invoke<TrashEntry[]>('trash_list'),
+  trashRestore: (ids: string[]) => invoke<string[]>('trash_restore', { ids }),
+  trashPurge: (ids: string[]) => invoke<void>('trash_purge', { ids }),
+  trashPurgeOld: (days: number) => invoke<number>('trash_purge_old', { days }),
+  trashEmpty: () => invoke<void>('trash_empty'),
+  permanentDelete: (paths: string[]) => invoke<void>('permanent_delete', { paths }),
+  undo: () => invoke<HistoryResult>('undo'),
+  redo: () => invoke<HistoryResult>('redo'),
+  historyStatus: () => invoke<HistoryStatus>('history_status'),
+  historyList: () => invoke<HistoryLogResult>('history_list'),
+  setHistoryRecording: (enabled: boolean) =>
+    invoke<void>('set_history_recording', { enabled }),
+  searchStart: (root: string, query: string) =>
+    invoke<string>('search_start', { root, query }),
+  searchCancel: (searchId: string) => invoke<void>('search_cancel', { searchId }),
+  watchDir: (path: string) => invoke<void>('watch_dir', { path }),
+  clipboardSetFiles: (paths: string[], cut: boolean) =>
+    invoke<void>('clipboard_set_files', { paths, cut }),
+  clipboardGetFiles: () => invoke<ClipboardFiles>('clipboard_get_files'),
+  clipboardMarkCutDone: () => invoke<void>('clipboard_mark_cut_done'),
+  openPath: (path: string) => invoke<void>('open_path', { path }),
+  openWith: (path: string, appPath: string) =>
+    invoke<void>('open_with', { path, appPath }),
+  openPaths: (paths: string[]) => invoke<void>('open_paths', { paths }),
+  openWithMany: (paths: string[], appPath: string) =>
+    invoke<void>('open_with_many', { paths, appPath }),
+  renameMany: (items: { from: string; toName: string }[]) =>
+    invoke<string[]>('rename_many', { items }),
+  archiveList: (path: string, password?: string) =>
+    invoke<ArchiveEntry[]>('archive_list', { path, password: password || null }),
+  archiveExtract: (path: string, dest: string, entries?: string[], password?: string) =>
+    invoke<number>('archive_extract', {
+      path,
+      dest,
+      entries: entries ?? null,
+      password: password || null,
+    }),
+  archiveVerifyPassword: (path: string, password: string) =>
+    invoke<boolean>('archive_verify_password', { path, password }),
+  archiveCompress: (sources: string[], destDir: string) =>
+    invoke<string>('archive_compress', { sources, destDir }),
+  archiveCompressAdvanced: (
+    sources: string[],
+    destDir: string,
+    options: { format: string; password?: string; splitMb?: number; name?: string }
+  ) =>
+    invoke<string>('archive_compress_advanced', {
+      sources,
+      destDir,
+      options: {
+        format: options.format,
+        password: options.password || null,
+        splitMb: options.splitMb || 0,
+        name: options.name || null,
+      },
+    }),
+  archiveAddFiles: (path: string, files: string[]) =>
+    invoke<void>('archive_add_files', { path, files }),
+  archiveRemoveEntries: (path: string, names: string[]) =>
+    invoke<void>('archive_remove_entries', { path, names }),
+  openUrl: (url: string) => invoke<void>('open_url', { url }),
+  setFileTags: (path: string, tags: string[]) =>
+    invoke<void>('set_file_tags', { path, tags }),
+  setFileComment: (path: string, comment: string) =>
+    invoke<void>('set_file_comment', { path, comment }),
+  setFileTime: (path: string, modifiedMs: number | null, accessedMs: number | null) =>
+    invoke<void>('set_file_time', { path, modifiedMs, accessedMs }),
+  dupStart: (root: string) => invoke<string>('dup_start', { root }),
+  dupCancel: (id: string) => invoke<void>('dup_cancel', { id }),
+  computeFileHash: (path: string, algo: string) =>
+    invoke<string>('compute_file_hash', { path, algo }),
+  setFileAttr: (path: string, hidden?: boolean | null, readonly?: boolean | null) =>
+    invoke<void>('set_file_attr', {
+      path,
+      hidden: hidden ?? null,
+      readonly: readonly ?? null,
+    }),
+  readTextPreview: (path: string, maxBytes?: number) =>
+    invoke<TextPreview>('read_text_preview', { path, maxBytes: maxBytes ?? null }),
+  listApps: () => invoke<AppItem[]>('list_apps'),
+  revealInFinder: (path: string) => invoke<void>('reveal_in_finder', { path }),
+  openTerminal: (path: string) => invoke<void>('open_terminal', { path }),
+  quickLookToggle: (path: string) => invoke<boolean>('quick_look_toggle', { path }),
+  closeQuickLook: () => invoke<void>('close_quick_look'),
+  hasFullDiskAccess: () => invoke<boolean>('has_full_disk_access'),
+  openFullDiskAccessSettings: () => invoke<void>('open_full_disk_access_settings'),
+  loadSettings: () => invoke<unknown>('load_settings'),
+  saveSettings: (settings: unknown) => invoke<void>('save_settings', { settings }),
+  loadWindowStates: () => invoke<Record<string, unknown>>('load_window_states'),
+  saveWindowState: (label: string, value: unknown) =>
+    invoke<void>('save_window_state', { label, value }),
+  removeWindowState: (label: string) => invoke<void>('remove_window_state', { label }),
+};
+
+export async function pickDirectory(title = '选择文件夹'): Promise<string | null> {
+  try {
+    const res = await openDialog({ directory: true, multiple: false, title });
+    return typeof res === 'string' ? res : null;
+  } catch {
+    return null;
+  }
+}
+
+export function extractError(e: unknown): string {
+  if (typeof e === 'string') return e;
+  if (e && typeof e === 'object' && 'message' in e) {
+    return String((e as { message: unknown }).message);
+  }
+  return String(e ?? '未知错误');
+}
+
+export function errorCode(e: unknown): string {
+  if (e && typeof e === 'object' && 'code' in e) {
+    return String((e as { code: unknown }).code);
+  }
+  return '';
+}
+export async function pickApplication(): Promise<string | null> {
+  try {
+    const res = await openDialog({
+      multiple: false,
+      directory: false,
+      title: '选择应用程序',
+      defaultPath: '/Applications',
+      filters: [{ name: '应用程序', extensions: ['app'] }],
+    });
+    return typeof res === 'string' ? res : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function pickFiles(title = '选择文件'): Promise<string[]> {
+  try {
+    const res = await openDialog({ directory: false, multiple: true, title });
+    if (Array.isArray(res)) return res.filter((x): x is string => typeof x === 'string');
+    return typeof res === 'string' ? [res] : [];
+  } catch {
+    return [];
+  }
+}
+
+export function fileAssetUrl(path: string): string {
+  return convertFileSrc(path);
+}

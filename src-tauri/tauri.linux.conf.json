@@ -1,0 +1,7 @@
+{
+  "productName": "winfile",
+  "bundle": {
+    "shortDescription": "Windows-style file manager for Linux",
+    "longDescription": "macOS-first Windows-style file manager with cross-platform architecture."
+  }
+}

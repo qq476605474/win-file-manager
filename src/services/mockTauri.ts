@@ -1,0 +1,741 @@
+// 仅用于开发模式下在普通浏览器中预览 UI（vite dev 且不存在 Tauri 运行时）。
+// 不会被打包进生产版本。
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+const HOME = '/Users/demo';
+const MOCK_VOLUMES = [
+  { name: 'Macintosh HD', path: '/', total: 1024 ** 4, available: 420 * 1024 ** 3, removable: false, ejectable: false },
+  { name: 'Viscosity 1.10.1(1586) By ZhiNin', path: '/Volumes/Viscosity', total: 86 * 1024 ** 2, available: 25400 * 1024, removable: false, ejectable: true },
+  { name: '外置磁盘', path: '/Volumes/外置磁盘', total: 2 * 1024 ** 4, available: 1.2 * 1024 ** 4, removable: true, ejectable: true },
+];
+const now = Date.now();
+
+interface MockEntryDef {
+  name: string;
+  isDir: boolean;
+  size?: number;
+  modified?: number;
+}
+
+const DIRS: Record<string, MockEntryDef[]> = {
+  '/': [
+    { name: 'Applications', isDir: true },
+    { name: 'Users', isDir: true },
+    { name: 'Library', isDir: true },
+    { name: 'System', isDir: true },
+    { name: 'Volumes', isDir: true },
+  ],
+  '/Users': [{ name: 'demo', isDir: true }],
+  [HOME]: [
+    { name: 'Desktop', isDir: true },
+    { name: 'Documents', isDir: true },
+    { name: 'Downloads', isDir: true },
+    { name: 'Pictures', isDir: true },
+    { name: 'Music', isDir: true },
+    { name: '笔记.md', isDir: false, size: 2048 },
+    { name: '项目计划.txt', isDir: false, size: 18300 },
+    { name: '预算表.xlsx', isDir: false, size: 98234 },
+    { name: '示例压缩包.zip', isDir: false, size: 45200 },
+    { name: '加密示例.zip', isDir: false, size: 46200 },
+    { name: '资料.7z', isDir: false, size: 88200 },
+    { name: '截图.png', isDir: false, size: 1830000 },
+    { name: '演示视频.mp4', isDir: false, size: 238000000 },
+    { name: '会议录音.mp3', isDir: false, size: 14200000 },
+    { name: '.config', isDir: true },
+    { name: '终端.app', isDir: true },
+  ],
+  [`${HOME}/Desktop`]: [
+    { name: '待办.txt', isDir: false, size: 512 },
+    { name: '图片1.png', isDir: false, size: 920000 },
+  ],
+  [`${HOME}/Documents`]: [
+    { name: '工作', isDir: true },
+    { name: '个人', isDir: true },
+    { name: '报告.docx', isDir: false, size: 45200 },
+    { name: 'README.md', isDir: false, size: 1200 },
+    { name: '数据.csv', isDir: false, size: 7600 },
+  ],
+  [`${HOME}/Documents/工作`]: [
+    { name: '周报-第1周.md', isDir: false, size: 3200 },
+    { name: '周报-第2周.md', isDir: false, size: 4100 },
+    { name: '方案.pdf', isDir: false, size: 1200000 },
+  ],
+  [`${HOME}/Documents/个人`]: [],
+  [`${HOME}/Downloads`]: [
+    { name: '安装包.dmg', isDir: false, size: 88000000 },
+    { name: '发票.pdf', isDir: false, size: 320000 },
+    { name: '示例数据.zip', isDir: false, size: 2200000 },
+  ],
+  [`${HOME}/Pictures`]: [
+    { name: '壁纸.jpg', isDir: false, size: 4200000 },
+    { name: '相机照片.png', isDir: false, size: 8600000 },
+    { name: '截图2.png', isDir: false, size: 1200000 },
+  ],
+  [`${HOME}/Music`]: [
+    { name: '歌曲A.mp3', isDir: false, size: 5600000 },
+    { name: '纯音乐.flac', isDir: false, size: 32000000 },
+  ],
+  [`${HOME}/Movies`]: [
+    { name: '旅行记录.mp4', isDir: false, size: 520000000 },
+  ],
+  '/Applications': [
+    { name: '终端.app', isDir: true },
+    { name: '访达.app', isDir: true },
+    { name: '浏览器.app', isDir: true },
+    { name: '备忘录.app', isDir: true },
+  ],
+  '/Volumes': [{ name: '外置磁盘', isDir: true }],
+  [`${HOME}/Library/Mobile Documents/com~apple~CloudDocs`]: [
+    { name: 'iCloud笔记.md', isDir: false, size: 1800 },
+    { name: 'iCloud文档.pdf', isDir: false, size: 240000 },
+  ],
+  '/Volumes/外置磁盘': [{ name: '备份', isDir: true }],
+  '/Volumes/外置磁盘/备份': [],
+  '/Library': [],
+  '/System': [],
+};
+
+let trashJournal: any[] = [
+  {
+    id: 't1',
+    name: '旧文件.txt',
+    trashedPath: `${HOME}/.Trash/旧文件.txt`,
+    originalPath: `${HOME}/Documents/旧文件.txt`,
+    size: 1024,
+    isDir: false,
+    deletedAt: now - 3600_000,
+  },
+  {
+    id: 't2',
+    name: '旧目录',
+    trashedPath: `${HOME}/.Trash/旧目录`,
+    originalPath: `${HOME}/Desktop/旧目录`,
+    size: 51200,
+    isDir: true,
+    deletedAt: now - 86400_000,
+  },
+];
+
+let clipboardState: { paths: string[]; cut: boolean } = { paths: [], cut: false };
+let settingsCache: any = null;
+const callbacks = new Map<number, (data: any) => void>();
+const listenersByEvent = new Map<string, Set<number>>();
+let cbSeq = 1;
+
+function emitEvent(event: string, payload: any) {
+  const ids = listenersByEvent.get(event);
+  if (!ids) return;
+  for (const id of ids) {
+    const cb = callbacks.get(id);
+    if (cb) cb({ event, id, payload });
+  }
+}
+
+function join(dir: string, name: string) {
+  return dir === '/' ? `/${name}` : `${dir.replace(/\/+$/, '')}/${name}`;
+}
+
+function parentOf(path: string) {
+  const p = path.replace(/\/+$/, '');
+  const i = p.lastIndexOf('/');
+  return i <= 0 ? '/' : p.slice(0, i);
+}
+
+function extOf(name: string) {
+  const i = name.lastIndexOf('.');
+  return i > 0 ? name.slice(i + 1).toLowerCase() : '';
+}
+
+function entryFromDef(dir: string, def: MockEntryDef, idx: number) {
+  const path = join(dir, def.name);
+  return {
+    name: def.name,
+    path,
+    isDir: def.isDir,
+    isSymlink: false,
+    size: def.isDir ? 0 : def.size || 1024,
+    modified: def.modified ?? now - idx * 3600_000 * 7,
+    created: def.modified ? def.modified - 86400_000 : now - idx * 86400_000 * 20,
+    isHidden: def.name.startsWith('.'),
+    readonly: false,
+    extension: def.isDir ? '' : extOf(def.name),
+  };
+}
+
+function listDir(path: string) {
+  const p = path === '~' ? HOME : path.startsWith('~/') ? join(HOME, path.slice(2)) : path;
+  if (p === 'trash://') throw { code: 'NOT_A_DIRECTORY', message: '不是文件夹' };
+  const entries = (DIRS[p] || []).map((d, i) => entryFromDef(p, d, i));
+  const crumbs: { name: string; path: string }[] = [];
+  const parts = p.split('/').filter(Boolean);
+  let cur = '';
+  crumbs.push({ name: 'Macintosh HD', path: '/' });
+  for (const part of parts) {
+    cur += '/' + part;
+    crumbs.push({ name: part, path: cur });
+  }
+  return { path: p, breadcrumb: crumbs, entries };
+}
+
+function findEntry(path: string): { dir: string; def: MockEntryDef; index: number } | null {
+  const dir = parentOf(path);
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  const arr = DIRS[dir];
+  if (!arr) return null;
+  const index = arr.findIndex((d) => d.name === name);
+  if (index < 0) return null;
+  return { dir, def: arr[index], index };
+}
+
+function uniqueName(dir: string, name: string): string {
+  const list = DIRS[dir] || [];
+  const has = (n: string) => list.some((d) => d.name.toLowerCase() === n.toLowerCase());
+  if (!has(name)) return name;
+  const idx = name.lastIndexOf('.');
+  const stem = idx > 0 ? name.slice(0, idx) : name;
+  const ext = idx > 0 ? name.slice(idx) : '';
+  for (let i = 1; i < 1000; i++) {
+    const cand = `${stem} (${i})${ext}`;
+    if (!has(cand)) return cand;
+  }
+  return name + ' (copy)';
+}
+
+let taskSeq = 1;
+
+async function invoke(cmd: string, args: any = {}): Promise<any> {
+  switch (cmd) {
+    case 'get_home':
+      return HOME;
+    case 'list_dir':
+      return listDir(args.path);
+    case 'list_shared':
+      return [
+        {
+          name: '1、Linux零基础快速入门到精通',
+          path: `${HOME}/Documents/Linux入门`,
+          isDir: true, isSymlink: false, size: 0,
+          modified: now, created: now, isHidden: false, readonly: false, extension: '',
+        },
+        {
+          name: '“demo”的公共文件夹',
+          path: `${HOME}/Public`,
+          isDir: true, isSymlink: false, size: 0,
+          modified: now, created: now, isHidden: false, readonly: false, extension: '',
+        },
+      ];
+    case 'get_sidebar':
+      return {
+        places: [
+          { name: '主目录', path: HOME, icon: 'home' },
+          { name: '桌面', path: `${HOME}/Desktop`, icon: 'desktop' },
+          { name: '文稿', path: `${HOME}/Documents`, icon: 'documents' },
+          { name: '下载', path: `${HOME}/Downloads`, icon: 'downloads' },
+          { name: '图片', path: `${HOME}/Pictures`, icon: 'image' },
+          { name: '视频', path: `${HOME}/Movies`, icon: 'video' },
+          { name: '音乐', path: `${HOME}/Music`, icon: 'audio' },
+          { name: '应用程序', path: '/Applications', icon: 'applications' },
+          { name: 'iCloud 云盘', path: `${HOME}/Library/Mobile Documents/com~apple~CloudDocs`, icon: 'cloud' },
+          { name: '网络位置', path: '/Volumes', icon: 'network' },
+          { name: '共享', path: 'shared://', icon: 'share' },
+          { name: '回收站', path: 'trash://', icon: 'trash' },
+        ],
+        volumes: MOCK_VOLUMES,
+      };
+    case 'complete_path': {
+      const raw = String(args.input || '');
+      const base = raw.includes('/') ? raw.slice(0, raw.lastIndexOf('/') + 1) : '';
+      const listing = DIRS[raw.slice(0, raw.lastIndexOf('/')) || '/'] || [];
+      return listing
+        .filter((d) => d.isDir && !d.name.startsWith('.'))
+        .map((d) => `${base}${d.name}/`)
+        .slice(0, 10);
+    }
+    case 'get_properties': {
+      const p = String(args.path);
+      const found = findEntry(p);
+      const name = p.slice(p.lastIndexOf('/') + 1) || '/';
+      const isDir = found?.def.isDir ?? true;
+      return {
+        name,
+        path: p,
+        isDir,
+        isSymlink: false,
+        symlinkTarget: null,
+        size: found?.def.size || 0,
+        diskUsage: found?.def.size || 0,
+        entries: isDir ? (DIRS[p]?.length || 0) : 0,
+        created: now - 86400_000 * 30,
+        modified: now - 3600_000 * 5,
+        accessed: now - 3600_000,
+        hidden: name.startsWith('.'),
+        readonly: false,
+        mode: isDir ? '755' : '644',
+        extension: isDir ? '' : extOf(name),
+        tags: [],
+        comment: '',
+      };
+    }
+    case 'create_folder': {
+      const arr = (DIRS[args.parent] ||= []);
+      if (arr.some((d) => d.name === args.name)) throw { code: 'ALREADY_EXISTS', message: `“${args.name}”已存在` };
+      arr.push({ name: args.name, isDir: true, modified: Date.now() });
+      DIRS[join(args.parent, args.name)] = [];
+      return join(args.parent, args.name);
+    }
+    case 'create_file': {
+      const arr = (DIRS[args.parent] ||= []);
+      if (arr.some((d) => d.name === args.name)) throw { code: 'ALREADY_EXISTS', message: `“${args.name}”已存在` };
+      arr.push({ name: args.name, isDir: false, size: 0, modified: Date.now() });
+      return join(args.parent, args.name);
+    }
+    case 'create_symlink': {
+      const arr = (DIRS[args.dir] ||= []);
+      const base = String(args.target).slice(String(args.target).lastIndexOf('/') + 1);
+      const nm = uniqueName(args.dir, `${base} - 快捷方式`);
+      arr.push({ name: nm, isDir: false, size: 0, modified: Date.now() });
+      return join(args.dir, nm);
+    }
+    case 'plugin:dialog|open':
+      if (args && args.options && args.options.filters) {
+        return '/Applications/文本编辑.app';
+      }
+      if (args && args.options && args.options.directory === false) {
+        return ['/Users/demo/Desktop/待办.txt'];
+      }
+      return '/Users/demo/Desktop';
+    case 'rename_path': {
+      const found = findEntry(args.path);
+      if (!found) throw { code: 'NOT_FOUND', message: '文件不存在' };
+      const arr = DIRS[found.dir];
+      if (arr.some((d, i) => i !== found.index && d.name === args.newName)) {
+        throw { code: 'ALREADY_EXISTS', message: `“${args.newName}”已存在` };
+      }
+      const def = arr[found.index];
+      const oldPath = join(found.dir, def.name);
+      const newPath = join(found.dir, args.newName);
+      def.name = args.newName;
+      if (def.isDir && DIRS[oldPath]) {
+        DIRS[newPath] = DIRS[oldPath];
+        delete DIRS[oldPath];
+      }
+      return newPath;
+    }
+    case 'plan_transfer': {
+      const conflicts: any[] = [];
+      const dest = String(args.dest);
+      for (const s of args.sources as string[]) {
+        const name = s.slice(s.lastIndexOf('/') + 1);
+        const target = join(dest, name);
+        const same = s === target;
+        if (same && args.op === 'move') continue;
+        const exists = !!findEntry(target) || (DIRS[target] !== undefined && target !== '/');
+        if (exists || same) {
+          conflicts.push({ source: s, target, name, isDir: !!findEntry(s)?.def.isDir, same });
+        }
+      }
+      return conflicts;
+    }
+    case 'start_transfer': {
+      const req = args.req;
+      const taskId = `t${taskSeq++}`;
+      const totalBytes = req.sources.length * 1024 * 1024;
+      setTimeout(() => {
+        emitEvent('transfer-progress', {
+          taskId,
+          status: 'running',
+          op: req.op,
+          currentName: req.sources[0].slice(req.sources[0].lastIndexOf('/') + 1),
+          index: 0,
+          total: req.sources.length,
+          bytesDone: Math.floor(totalBytes * 0.45),
+          bytesTotal: totalBytes,
+          speed: 42 * 1024 * 1024,
+          error: null,
+          dest: req.dest,
+          doneItems: 0,
+          failedItems: 0,
+        });
+      }, 150);
+      setTimeout(() => {
+        for (const s of req.sources as string[]) {
+          const found = findEntry(s);
+          const name = s.slice(s.lastIndexOf('/') + 1);
+          if (!found) continue;
+          const arr = (DIRS[req.dest] ||= []);
+          const policy = req.decisions?.[s] || 'keepBoth';
+          if (arr.some((d) => d.name === name)) {
+            if (policy === 'skip') continue;
+            if (policy === 'keepBoth') {
+              const nn = uniqueName(req.dest, name);
+              arr.push({ ...found.def, name: nn, modified: Date.now() });
+            } else {
+              const idx = arr.findIndex((d) => d.name === name);
+              arr[idx] = { ...found.def, modified: Date.now() };
+            }
+          } else {
+            arr.push({ ...found.def, modified: Date.now() });
+          }
+          if (req.op === 'move') {
+            const srcArr = DIRS[found.dir];
+            if (srcArr) srcArr.splice(found.index, 1);
+          }
+        }
+        emitEvent('transfer-progress', {
+          taskId,
+          status: 'done',
+          op: req.op,
+          currentName: '',
+          index: req.sources.length,
+          total: req.sources.length,
+          bytesDone: totalBytes,
+          bytesTotal: totalBytes,
+          speed: 42 * 1024 * 1024,
+          error: null,
+          dest: req.dest,
+          doneItems: req.sources.length,
+          failedItems: 0,
+        });
+      }, 1200);
+      return taskId;
+    }
+    case 'pause_task':
+    case 'cancel_task':
+      return null;
+    case 'trash_delete': {
+      const out: any[] = [];
+      for (const p of args.paths as string[]) {
+        const found = findEntry(p);
+        if (!found) continue;
+        const name = p.slice(p.lastIndexOf('/') + 1);
+        DIRS[found.dir].splice(found.index, 1);
+        const entry = {
+          id: `t${Date.now()}-${Math.random()}`,
+          name,
+          trashedPath: `${HOME}/.Trash/${name}`,
+          originalPath: p,
+          size: found.def.size || 0,
+          isDir: found.def.isDir,
+          deletedAt: Date.now(),
+        };
+        trashJournal.push(entry);
+        out.push(entry);
+      }
+      return out;
+    }
+    case 'trash_list':
+      return [...trashJournal];
+    case 'trash_restore': {
+      const ids = new Set(args.ids as string[]);
+      const restored: string[] = [];
+      const remain: any[] = [];
+      for (const e of trashJournal) {
+        if (ids.has(e.id)) {
+          const parent = parentOf(e.originalPath);
+          const arr = (DIRS[parent] ||= []);
+          const nm = uniqueName(parent, e.name);
+          arr.push({ name: nm, isDir: e.isDir, size: e.size, modified: Date.now() });
+          if (e.isDir) DIRS[join(parent, nm)] = [];
+          restored.push(join(parent, nm));
+        } else remain.push(e);
+      }
+      trashJournal = remain;
+      return restored;
+    }
+    case 'trash_purge':
+    case 'trash_purge_old':
+      return 0;
+    case 'trash_empty': {
+      if (cmd === 'trash_empty') trashJournal = [];
+      else {
+        const ids = new Set(args.ids as string[]);
+        trashJournal = trashJournal.filter((e) => !ids.has(e.id));
+      }
+      return null;
+    }
+    case 'permanent_delete': {
+      for (const p of args.paths as string[]) {
+        const found = findEntry(p);
+        if (found) DIRS[found.dir].splice(found.index, 1);
+      }
+      return null;
+    }
+    case 'undo':
+    case 'redo':
+      return { message: cmd === 'undo' ? '已撤销' : '已重做', status: { canUndo: false, canRedo: false } };
+    case 'history_status':
+      return { canUndo: true, canRedo: false };
+    case 'search_start': {
+      const searchId = 's1';
+      const q = String(args.query).toLowerCase();
+      const root = String(args.root);
+      const hits: any[] = [];
+      for (const [dir, arr] of Object.entries(DIRS)) {
+        if (dir !== root && !dir.startsWith(root === '/' ? '/' : root + '/')) continue;
+        arr.forEach((d, i) => {
+          if (d.name.toLowerCase().includes(q)) {
+            const en = entryFromDef(dir, d, i);
+            hits.push({ name: en.name, path: en.path, parent: dir, isDir: en.isDir, size: en.size, modified: en.modified });
+          }
+        });
+      }
+      setTimeout(() => {
+        if (hits.length) emitEvent('search-result', { searchId, entries: hits });
+      }, 200);
+      setTimeout(() => emitEvent('search-done', { searchId, total: hits.length, cancelled: false }), 350);
+      return searchId;
+    }
+    case 'search_cancel':
+      return null;
+    case 'watch_dir':
+      return null;
+    case 'clipboard_set_files':
+      clipboardState = { paths: [...args.paths], cut: !!args.cut };
+      return null;
+    case 'clipboard_get_files':
+      return { ...clipboardState };
+    case 'clipboard_mark_cut_done':
+      clipboardState = { paths: [], cut: false };
+      return null;
+    case 'open_path':
+    case 'open_with':
+    case 'open_paths':
+    case 'open_with_many':
+    case 'reveal_in_finder':
+    case 'open_terminal':
+    case 'open_full_disk_access_settings':
+      return null;
+    case 'quick_look_toggle':
+      return true;
+    case 'close_quick_look':
+      return null;
+    case 'list_apps':
+      return [
+        { name: '文本编辑', path: '/System/Applications/TextEdit.app' },
+        { name: '终端', path: '/System/Applications/Utilities/Terminal.app' },
+        { name: '预览', path: '/System/Applications/Preview.app' },
+        { name: '浏览器', path: '/Applications/Safari.app' },
+      ];
+    case 'has_full_disk_access':
+      return true;
+    case 'load_settings':
+      return settingsCache;
+    case 'save_settings':
+      settingsCache = args.settings;
+      return null;
+    case 'load_window_states':
+      return {};
+    case 'save_window_state':
+    case 'remove_window_state':
+      return null;
+    case 'plugin:event|listen': {
+      const set = listenersByEvent.get(args.event) || new Set<number>();
+      set.add(args.handler);
+      listenersByEvent.set(args.event, set);
+      return args.handler;
+    }
+    case 'plugin:event|unlisten': {
+      const set = listenersByEvent.get(args.event);
+      if (set) set.delete(args.eventId);
+      return null;
+    }
+    case 'plugin:event|emit':
+      emitEvent(args.event, args.payload);
+      return null;
+    case 'rename_many': {
+      const out: string[] = [];
+      for (const it of args.items as { from: string; toName: string }[]) {
+        const found = findEntry(it.from);
+        if (found) {
+          const oldPath = join(found.dir, found.def.name);
+          found.def.name = it.toName;
+          const newPath = join(found.dir, it.toName);
+          if (found.def.isDir && DIRS[oldPath]) {
+            DIRS[newPath] = DIRS[oldPath];
+            delete DIRS[oldPath];
+          }
+          out.push(newPath);
+        }
+      }
+      return out;
+    }
+    case 'archive_list': {
+      const isEnc = String(args.path || '').includes('加密');
+      return [
+        { name: 'docs/', size: 0, compressedSize: 0, modified: now, isDir: true, encrypted: false },
+        { name: 'docs/readme.txt', size: 1200, compressedSize: 640, modified: now, isDir: false, encrypted: isEnc },
+        { name: '图片.png', size: 1830000, compressedSize: 1700000, modified: now, isDir: false, encrypted: isEnc },
+        { name: '发布说明.md', size: 4200, compressedSize: 1800, modified: now, isDir: false, encrypted: isEnc },
+      ];
+    }
+    case 'archive_extract': {
+      if (String(args.path || '').includes('加密') && args.password !== '123456') {
+        throw { code: 'PASSWORD_REQUIRED', message: '密码错误或需要密码' };
+      }
+      const id = `a${now_millis_mock()}`;
+      setTimeout(() => {
+        emitEvent('archive-progress', { taskId: id, status: 'running', currentName: 'docs/readme.txt', done: 1, total: 3 });
+      }, 100);
+      setTimeout(() => {
+        emitEvent('archive-progress', { taskId: id, status: 'done', currentName: '', done: 3, total: 3 });
+      }, 500);
+      await new Promise((r) => setTimeout(r, 650));
+      return 3;
+    }
+    case 'archive_verify_password': {
+      if (String(args.path || '').includes('加密') && args.password !== '123456') {
+        throw { code: 'PASSWORD_REQUIRED', message: '密码错误或需要密码' };
+      }
+      return true;
+    }
+    case 'client_log':
+    case 'set_app_language':
+    case 'begin_file_drag':
+      return null;
+    case 'archive_compress':
+    case 'archive_compress_advanced': {
+      const arr = (DIRS[args.destDir] ||= []);
+      const fmt = args.options?.format === '7z' ? '7z' : 'zip';
+      const nm = uniqueName(args.destDir, args.options?.name ? `${args.options.name}.${fmt}` : `压缩文件.${fmt}`);
+      arr.push({ name: nm, isDir: false, size: 1024, modified: Date.now() });
+      return join(args.destDir, nm);
+    }
+    case 'archive_add_files':
+    case 'archive_remove_entries':
+      return null;
+    case 'history_list':
+      return {
+        entries: [
+          { id: 3, time: now - 60000, description: '复制 2 项', kind: 'op' },
+          { id: 2, time: now - 120000, description: '重命名 README.md → 说明.md', kind: 'op' },
+          { id: 1, time: now - 180000, description: '新建文件夹 新建文件夹', kind: 'op' },
+        ],
+        status: { canUndo: true, canRedo: false },
+      };
+    case 'set_history_recording':
+      return null;
+    case 'open_url':
+      return null;
+    case 'set_file_tags':
+    case 'set_file_comment':
+    case 'set_file_time':
+      return null;
+    case 'dup_start': {
+      const id = String(args.root || 'd1');
+      setTimeout(() => {
+        emitEvent('dup-progress', { id, phase: 'scan', scanned: 120, total: 0, current: '/Users/demo/Downloads/发票.pdf', hashed: 0 });
+      }, 150);
+      setTimeout(() => {
+        emitEvent('dup-progress', { id, phase: 'hash', scanned: 120, total: 6, current: '/Users/demo/Downloads/发票.pdf', hashed: 4 });
+      }, 400);
+      setTimeout(() => {
+        emitEvent('dup-done', {
+          id,
+          groups: [
+            { hash: 'abc123', size: 1830000, files: ['/Users/demo/Pictures/壁纸.jpg', '/Users/demo/Downloads/壁纸副本.jpg'] },
+            { hash: 'def456', size: 1200, files: ['/Users/demo/Documents/README.md', '/Users/demo/Desktop/README.md'] },
+          ],
+          totalWasted: 1831200,
+          cancelled: false,
+        });
+      }, 700);
+      return id;
+    }
+    case 'dup_cancel':
+      return null;
+    case 'eject_volume': {
+      const idx = MOCK_VOLUMES.findIndex((v) => v.path === args.path);
+      if (idx >= 0) MOCK_VOLUMES.splice(idx, 1);
+      return null;
+    }
+    case 'compute_file_hash':
+      return 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+    case 'set_file_attr':
+      return null;
+    case 'read_text_preview': {
+      const name = String(args.path).split('/').pop() || '';
+      return {
+        content: `# 预览示例：${name}\n\n这是文本预览内容。\n\n- 支持文本、代码、Markdown、图片、PDF、音视频\n- 选中文件后右侧会自动显示预览`,
+        truncated: false,
+        size: 256,
+        binary: false,
+      };
+    }
+    case 'plugin:window|scale_factor':
+      return 1;
+    case 'plugin:window|outer_position':
+      return { x: 0, y: 0 };
+    case 'plugin:window|outer_size':
+      return { width: 1280, height: 820 };
+    case 'plugin:window|is_maximized':
+      return false;
+    case 'plugin:window|set_size':
+    case 'plugin:window|set_position':
+    case 'plugin:window|maximize':
+    case 'plugin:window|unmaximize':
+    case 'plugin:window|set_focus':
+    case 'plugin:window|set_title':
+    case 'plugin:webview|create_webview_window':
+      return null;
+    case 'plugin:updater|check':
+      return null;
+    case 'get_thumbnail': {
+      const name = String(args.path).split('/').pop() || 'file';
+      const ext = name.split('.').pop()?.toLowerCase() || '';
+      const video = ['mp4', 'mov', 'avi', 'mkv', 'webm', 'm4v'].includes(ext);
+      const pdf = ext === 'pdf';
+      const color = video ? '#7950f2' : pdf ? '#e03131' : '#2b8a3e';
+      const label = video ? '▶' : pdf ? 'PDF' : 'IMG';
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${color}"/><stop offset="1" stop-color="#ffd43b"/></linearGradient></defs><rect width="128" height="128" fill="url(#g)"/><text x="64" y="76" font-size="28" text-anchor="middle" fill="white" font-family="sans-serif">${label}</text></svg>`;
+      return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+    }
+    case 'plugin:app|version':
+      return '0.1.0';
+    default:
+      console.warn('[mock tauri] unhandled command:', cmd, args);
+      return null;
+  }
+}
+
+function now_millis_mock() {
+  return Date.now();
+}
+
+function mockAssetUrl(p: string): string {
+  const ext = p.split('.').pop()?.toLowerCase() || '';
+  const imgExts = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'heic'];
+  if (imgExts.includes(ext)) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b8a3e"/><stop offset="1" stop-color="#ffd43b"/></linearGradient></defs><rect width="600" height="400" fill="url(#g)"/><text x="300" y="210" font-size="42" text-anchor="middle" fill="white" font-family="sans-serif">${p.split('/').pop()}</text></svg>`;
+    return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+  }
+  if (ext === 'pdf') {
+    return 'data:text/html;charset=utf-8,' + encodeURIComponent('<html><body style="font-family:sans-serif;padding:24px"><h2>PDF 预览（Mock）</h2><p>真实环境中使用系统 PDF 渲染。</p></body></html>');
+  }
+  return '';
+}
+
+const internals = {
+  invoke,
+  transformCallback(cb: (data: any) => void, _once = false) {
+    const id = cbSeq++;
+    callbacks.set(id, cb);
+    return id;
+  },
+  unregisterCallback(id: number) {
+    callbacks.delete(id);
+  },
+  convertFileSrc: (p: string) => mockAssetUrl(p),
+  metadata: {
+    currentWindow: { label: 'main' },
+    currentWebview: { label: 'main' },
+  },
+};
+
+(window as any).__TAURI_INTERNALS__ = internals;
+(window as any).__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+  unregisterListener(_event: string, id: number) {
+    callbacks.delete(id);
+  },
+};
+console.info('[mock tauri] active (browser preview mode)');
+export {};

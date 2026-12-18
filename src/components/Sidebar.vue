@@ -1,0 +1,403 @@
+<template>
+  <div
+    class="sidebar"
+    :class="{ collapsed: ui.sidebarCollapsed }"
+    :style="{ width: settingsStore.settings.sidebarWidth + 'px' }"
+  >
+    <div class="sidebar-inner">
+      <div class="side-section-title">快速访问</div>
+      <n-menu
+        :options="quickOptions"
+        :value="activePlaceKey"
+        :render-label="renderQuickLabel"
+        :indent="14"
+        :root-indent="12"
+        :default-expanded-keys="[]"
+        @update:value="onNav"
+      />
+
+      <template v-if="cloudPlaces.length">
+        <div class="side-section-title">位置</div>
+        <div class="cloud-list">
+          <div
+            v-for="pl in cloudPlaces"
+            :key="'cloud-' + pl.path"
+            class="cloud-item"
+            :class="{ active: activeCloudPath === pl.path }"
+            :data-drop-path="dropPathFor(pl.path)"
+            :title="pl.path"
+            @click="fs.navigate(pl.path)"
+            @contextmenu.prevent="onPlaceContext($event, pl.path)"
+          >
+            <n-icon :size="15" :component="iconComponent(pl.icon)" />
+            <span class="side-label">{{ pl.name }}</span>
+          </div>
+        </div>
+      </template>
+
+      <template v-if="settingsStore.settings.recentEnabled && recentPaths.length">
+        <div class="side-section-title side-section-with-action">
+          <span>最近访问位置</span>
+          <button class="side-clear" @click="clearRecent('paths')">清除</button>
+        </div>
+        <div class="recent-list">
+          <div
+            v-for="p in recentPaths"
+            :key="'rp-' + p"
+            class="recent-item"
+            :data-drop-path="p"
+            :title="p"
+            @click="fs.navigate(p)"
+            @contextmenu.prevent="onRecentContext($event, p, 'path')"
+          >
+            <n-icon :size="15" :component="iconComponent('folder')" />
+            <span class="side-label">{{ basename(p) }}</span>
+          </div>
+        </div>
+      </template>
+
+      <template v-if="settingsStore.settings.recentEnabled && recentFiles.length">
+        <div class="side-section-title side-section-with-action">
+          <span>最近访问文件</span>
+          <button class="side-clear" @click="clearRecent('files')">清除</button>
+        </div>
+        <div class="recent-list">
+          <div
+            v-for="p in recentFiles"
+            :key="'rf-' + p"
+            class="recent-item"
+            :title="p"
+            @click="fs.openRecentFile(p)"
+            @contextmenu.prevent="onRecentContext($event, p, 'file')"
+          >
+            <n-icon :size="15" :component="iconComponent(fileIcon(p))" />
+            <span class="side-label">{{ basename(p) }}</span>
+          </div>
+        </div>
+      </template>
+
+      <div class="side-section-title">目录树</div>
+      <div class="tree-wrap">
+        <n-tree
+          block-line
+          :data="treeData"
+          :on-load="onLoadTree"
+          :selected-keys="selectedTreeKeys"
+          :default-expanded-keys="['/']"
+          :render-label="renderTreeLabel as any"
+          :cancelable="false"
+          @update:selected-keys="onTreeSelect"
+        />
+      </div>
+
+      <div class="side-section-title">磁盘</div>
+      <div class="volume-list">
+        <div
+          v-for="v in fs.sidebar.volumes"
+          :key="v.path"
+          class="volume-item"
+          :class="{ active: activeVolumePath === v.path }"
+          :data-drop-path="v.path"
+          @click="fs.navigate(v.path)"
+          @contextmenu.prevent="onVolumeContext($event, v.path)"
+        >
+          <div class="volume-head">
+            <n-icon :size="16" :component="iconComponent('volume')" />
+            <span class="volume-name" :title="v.path">{{ v.name }}</span>
+            <button
+              v-if="v.ejectable"
+              class="volume-eject"
+              title="推出"
+              @click.stop="fs.ejectVolume(v.path)"
+            >
+              <n-icon :size="14" :component="iconComponent('eject')" />
+            </button>
+          </div>
+          <n-progress
+            type="line"
+            :percentage="capacity(v)"
+            :show-indicator="false"
+            :height="4"
+            :processing="false"
+          />
+          <div class="volume-info">
+            {{ formatSize(v.available, settingsStore.settings.unit1024) }} 可用 /
+            {{ formatSize(v.total, settingsStore.settings.unit1024) }}
+          </div>
+        </div>
+        <div v-if="!fs.sidebar.volumes.length" class="side-empty">无磁盘信息</div>
+      </div>
+    </div>
+    <div class="sidebar-resizer" title="拖动调整宽度" @mousedown.prevent="startResize"></div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, h, ref, type VNodeChild } from 'vue';
+import {
+  NIcon,
+  NMenu,
+  NProgress,
+  NTree,
+  type MenuOption,
+  type TreeOption,
+} from 'naive-ui';
+import type { Volume } from '../types';
+import { api } from '../services/api';
+import { useActiveFs } from '../stores/pane';
+import { useSettingsStore } from '../stores/settings';
+import { useUiStore } from '../stores/ui';
+import { icon, iconComponent } from '../icons';
+import { formatSize, iconKey } from '../utils/format';
+import { basename, TRASH_PATH } from '../utils/path';
+import { naturalCompare } from '../utils/sort';
+
+const fs = useActiveFs();
+const settingsStore = useSettingsStore();
+const ui = useUiStore();
+
+const isCloudPlace = (p: { icon: string }) => p.icon === 'cloud' || p.icon === 'network';
+
+const cloudPlaces = computed(() => fs.sidebar.places.filter(isCloudPlace));
+
+const activeCloudPath = computed(() => {
+  const p = fs.activeTab?.path || '';
+  const hit = cloudPlaces.value.find((x) => x.path === p);
+  return hit ? hit.path : null;
+});
+
+function dropPathFor(path: string): string | undefined {
+  return path.endsWith('://') ? undefined : path;
+}
+
+const quickOptions = computed<MenuOption[]>(() => {
+  const pinned = settingsStore.settings.pinnedPaths;
+  const places = fs.sidebar.places.filter((pl) => !isCloudPlace(pl));
+  const items: { name: string; path: string }[] = [
+    // 系统常用位置放在上方，用户自定义固定的放在下方
+    ...places.map((pl) => ({ name: pl.name, path: pl.path })),
+    ...pinned
+      .filter((p) => !fs.sidebar.places.some((pl) => pl.path === p))
+      .map((p) => ({ name: basename(p), path: p })),
+  ];
+  return items.map((it) => ({ label: it.name, key: it.path }));
+});
+
+const activePlaceKey = computed(() => {
+  const p = fs.activeTab?.path || '';
+  const hit = fs.sidebar.places.find((x) => x.path === p);
+  if (hit) return hit.path;
+  return settingsStore.settings.pinnedPaths.includes(p) ? p : null;
+});
+
+const activeVolumePath = computed(() => {
+  const p = fs.activeTab?.path || '';
+  const matches = fs.sidebar.volumes.filter(
+    (v) => p === v.path || (v.path !== '/' && p.startsWith(v.path + '/'))
+  );
+  matches.sort((a, b) => b.path.length - a.path.length);
+  return matches[0]?.path || null;
+});
+
+function renderQuickLabel(option: MenuOption): VNodeChild {
+  const key = String(option.key);
+  const place = fs.sidebar.places.find((p) => p.path === key);
+  const pinned = settingsStore.settings.pinnedPaths.includes(key);
+  return h(
+    'div',
+    {
+      class: 'side-item',
+      'data-drop-path': key.endsWith('://') ? undefined : key,
+      onContextmenu: (e: MouseEvent) => onPlaceContext(e, key),
+    },
+    [
+      h(NIcon, {
+        size: 16,
+        component: iconComponent(place?.icon || (pinned ? 'pin' : 'folder')),
+      }),
+      h('span', { class: 'side-label' }, String(option.label ?? '')),
+    ]
+  );
+}
+
+function onPlaceContext(e: MouseEvent, path: string) {
+  e.preventDefault();
+  e.stopPropagation();
+  const pinned = settingsStore.settings.pinnedPaths.includes(path);
+  const virtual = path.endsWith('://');
+  const options = [
+    { label: '在新标签页中打开', key: 'newtab', icon: () => icon('newWindow') },
+    ...(virtual
+      ? []
+      : [
+          pinned
+            ? { label: '取消固定快速访问', key: 'unpin', icon: () => icon('pin') }
+            : { label: '固定到快速访问', key: 'pin', icon: () => icon('pin') },
+          { label: '在 Finder 中显示', key: 'reveal', icon: () => icon('link') },
+          { label: '在终端中打开', key: 'terminal', icon: () => icon('terminal') },
+          { label: '复制路径', key: 'copyPath', icon: () => icon('copyPath') },
+        ]),
+  ];
+  ui.openContextMenu(e, options, async (key) => {
+    if (key === 'newtab') fs.navigate(path, { newTab: true });
+    else if (key === 'pin') {
+      if (!settingsStore.settings.pinnedPaths.includes(path)) {
+        settingsStore.settings.pinnedPaths.push(path);
+      }
+    } else if (key === 'unpin') {
+      settingsStore.settings.pinnedPaths = settingsStore.settings.pinnedPaths.filter(
+        (p) => p !== path
+      );
+    } else if (key === 'reveal') fs.revealInFinder(path);
+    else if (key === 'terminal') fs.openTerminal(path);
+    else if (key === 'copyPath') {
+      try {
+        await navigator.clipboard.writeText(path);
+      } catch {
+        // ignore
+      }
+    }
+  });
+}
+
+function onVolumeContext(e: MouseEvent, path: string) {
+  const pinned = settingsStore.settings.pinnedPaths.includes(path);
+  const options = [
+    { label: '在新标签页中打开', key: 'newtab', icon: () => icon('newWindow') },
+    pinned
+      ? { label: '取消固定快速访问', key: 'unpin', icon: () => icon('pin') }
+      : { label: '固定到快速访问', key: 'pin', icon: () => icon('pin') },
+    { label: '在 Finder 中显示', key: 'reveal', icon: () => icon('link') },
+    { label: '在终端中打开', key: 'terminal', icon: () => icon('terminal') },
+    ...(path !== '/' && path.startsWith('/Volumes/')
+      ? [{ label: '推出', key: 'eject', icon: () => icon('eject') }]
+      : []),
+    { type: 'divider', key: 'd1' },
+    { label: '属性', key: 'props', icon: () => icon('info') },
+  ];
+  ui.openContextMenu(e, options, (key) => {
+    if (key === 'newtab') fs.navigate(path, { newTab: true });
+    else if (key === 'pin') {
+      if (!settingsStore.settings.pinnedPaths.includes(path)) {
+        settingsStore.settings.pinnedPaths.push(path);
+      }
+    } else if (key === 'unpin') {
+      settingsStore.settings.pinnedPaths = settingsStore.settings.pinnedPaths.filter(
+        (p) => p !== path
+      );
+    } else if (key === 'reveal') fs.revealInFinder(path);
+    else if (key === 'terminal') fs.openTerminal(path);
+    else if (key === 'eject') fs.ejectVolume(path);
+    else if (key === 'props') ui.openProperties(path);
+  });
+}
+
+function onNav(key: string) {
+  fs.navigate(key);
+}
+
+const recentPaths = computed(() => (settingsStore.settings.recentPaths || []).slice(0, 8));
+const recentFiles = computed(() => (settingsStore.settings.recentFiles || []).slice(0, 6));
+
+function clearRecent(kind: 'paths' | 'files') {
+  if (kind === 'paths') settingsStore.settings.recentPaths = [];
+  else settingsStore.settings.recentFiles = [];
+}
+
+function removeRecent(path: string, kind: 'path' | 'file') {
+  if (kind === 'path') {
+    settingsStore.settings.recentPaths = settingsStore.settings.recentPaths.filter(
+      (p) => p !== path
+    );
+  } else {
+    settingsStore.settings.recentFiles = settingsStore.settings.recentFiles.filter(
+      (p) => p !== path
+    );
+  }
+}
+
+function fileIcon(p: string): string {
+  const name = basename(p);
+  const idx = name.lastIndexOf('.');
+  const ext = idx > 0 ? name.slice(idx + 1).toLowerCase() : '';
+  return iconKey({ isDir: false, extension: ext, name });
+}
+
+function onRecentContext(e: MouseEvent, path: string, kind: 'path' | 'file') {
+  const options = [
+    { label: '从列表中移除', key: 'remove' },
+    { label: '清空列表', key: 'clear' },
+  ];
+  ui.openContextMenu(e, options, (key) => {
+    if (key === 'remove') removeRecent(path, kind);
+    else if (key === 'clear') clearRecent(kind === 'path' ? 'paths' : 'files');
+  });
+}
+
+function capacity(v: Volume): number {
+  if (!v.total) return 0;
+  return Math.min(100, Math.max(0, Math.round(((v.total - v.available) / v.total) * 100)));
+}
+
+// 目录树（懒加载）
+const treeData = ref<TreeOption[]>([
+  { key: '/', label: 'Macintosh HD', isLeaf: false },
+]);
+
+const selectedTreeKeys = computed(() => {
+  const p = fs.activeTab?.path;
+  return p && p !== TRASH_PATH ? [p] : [];
+});
+
+async function onLoadTree(node: TreeOption) {
+  try {
+    const listing = await api.listDir(String(node.key));
+    const dirs = listing.entries
+      .filter((e) => e.isDir && !e.isHidden)
+      .sort((a, b) => naturalCompare(a.name, b.name));
+    node.children = dirs.map((d) => ({ key: d.path, label: d.name, isLeaf: false }));
+  } catch {
+    node.children = [];
+  }
+}
+
+function renderTreeLabel(props: any): VNodeChild {
+  const node = (props?.option ?? props?.node ?? props) as TreeOption;
+  const key = String(node.key);
+  return h(
+    'div',
+    {
+      class: 'side-item tree-item',
+      'data-drop-path': key,
+      onContextmenu: (e: MouseEvent) => onVolumeContext(e, key),
+    },
+    [
+      h(NIcon, { size: 15, component: iconComponent(key === '/' ? 'volume' : 'folder') }),
+      h('span', { class: 'side-label' }, String(node.label ?? '')),
+    ]
+  );
+}
+
+function onTreeSelect(keys: Array<string | number>) {
+  const k = keys[0];
+  if (k === undefined) return;
+  fs.navigate(String(k));
+}
+
+function startResize(e: MouseEvent) {
+  const startX = e.clientX;
+  const startW = settingsStore.settings.sidebarWidth;
+  const onMove = (ev: MouseEvent) => {
+    settingsStore.settings.sidebarWidth = Math.min(
+      480,
+      Math.max(160, startW + ev.clientX - startX)
+    );
+  };
+  const onUp = () => {
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', onUp);
+  };
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+}
+</script>

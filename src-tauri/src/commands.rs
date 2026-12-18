@@ -1,0 +1,1038 @@
+use crate::fs_util::*;
+use crate::history::{self, HistoryStatus, UndoOp};
+use crate::platform;
+use crate::search;
+use crate::state::AppState;
+use crate::transfer::{self, Conflict, TransferRequest};
+use crate::trash::{self, TrashEntry};
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::Path;
+use std::sync::atomic::Ordering;
+use tauri::{AppHandle, State};
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryResult {
+    pub message: String,
+    pub status: HistoryStatus,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardFiles {
+    pub paths: Vec<String>,
+    pub cut: bool,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AppItem {
+    pub name: String,
+    pub path: String,
+}
+
+#[tauri::command]
+pub fn client_log(state: State<'_, AppState>, message: String) {
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(state.data_dir.join("client.log"))
+    {
+        let _ = writeln!(f, "[{}] {}", now_millis(), message);
+    }
+}
+
+#[tauri::command]
+pub fn set_app_language(app: AppHandle, language: String) -> Result<(), AppError> {
+    crate::menu::apply_language(&app, &language)
+        .map_err(|e| AppError::new("IO_ERROR", e))
+}
+
+#[tauri::command]
+pub fn get_home() -> String {
+    normalize_display_path(&home_dir())
+}
+
+#[tauri::command]
+pub fn list_dir(path: String) -> Result<DirListing, AppError> {
+    crate::fs_util::list_dir(&path)
+}
+
+#[tauri::command]
+pub fn list_shared() -> Result<Vec<Entry>, AppError> {
+    let mut out = Vec::new();
+    for (name, path) in platform::list_shared_dirs() {
+        let p = Path::new(&path);
+        let md = match fs::metadata(p) {
+            Ok(m) if m.is_dir() => m,
+            _ => continue,
+        };
+        out.push(Entry {
+            name,
+            path: normalize_display_path(p),
+            is_dir: true,
+            is_symlink: false,
+            size: 0,
+            modified: millis(md.modified()),
+            created: millis(md.created()),
+            is_hidden: false,
+            readonly: false,
+            extension: String::new(),
+        });
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn get_sidebar() -> Result<SidebarData, AppError> {
+    Ok(platform::sidebar())
+}
+
+#[tauri::command]
+pub fn complete_path(input: String) -> Result<Vec<String>, AppError> {
+    let raw = input.trim().to_string();
+    if raw.is_empty() || raw == "~" {
+        let home = home_dir();
+        return Ok(vec![format!("{}/", home.to_string_lossy())]);
+    }
+    let path = resolve_input(&raw);
+    let (dir, prefix) = if raw.ends_with('/') {
+        (path.clone(), String::new())
+    } else {
+        (
+            path.parent()
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(home_dir),
+            path.file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default(),
+        )
+    };
+    let prefix_lower = prefix.to_lowercase();
+    let mut out: Vec<String> = Vec::new();
+    if let Ok(rd) = fs::read_dir(&dir) {
+        for item in rd.flatten() {
+            let p = item.path();
+            if !p.is_dir() {
+                continue;
+            }
+            let name = item.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') && !prefix.starts_with('.') {
+                continue;
+            }
+            if prefix.is_empty() || name.to_lowercase().starts_with(&prefix_lower) {
+                out.push(format!("{}/", p.to_string_lossy()));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
+    out.truncate(50);
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn get_properties(path: String) -> Result<FileProps, AppError> {
+    file_props(&resolve_input(&path))
+}
+
+#[tauri::command]
+pub fn create_folder(
+    state: State<'_, AppState>,
+    parent: String,
+    name: String,
+) -> Result<String, AppError> {
+    validate_name(&name)?;
+    let dir = resolve_input(&parent);
+    if !dir.is_dir() {
+        return Err(AppError::new("NOT_A_DIRECTORY", "当前不是文件夹"));
+    }
+    let target = dir.join(&name);
+    if path_exists(&target) {
+        return Err(AppError::new("ALREADY_EXISTS", format!("“{}”已存在", name)));
+    }
+    fs::create_dir(&target).map_err(AppError::from)?;
+    let s = normalize_display_path(&target);
+    history::record(&state, UndoOp::CreateDir { path: s.clone() });
+    Ok(s)
+}
+
+#[tauri::command]
+pub fn create_file(
+    state: State<'_, AppState>,
+    parent: String,
+    name: String,
+) -> Result<String, AppError> {
+    validate_name(&name)?;
+    let dir = resolve_input(&parent);
+    if !dir.is_dir() {
+        return Err(AppError::new("NOT_A_DIRECTORY", "当前不是文件夹"));
+    }
+    let target = dir.join(&name);
+    if path_exists(&target) {
+        return Err(AppError::new("ALREADY_EXISTS", format!("“{}”已存在", name)));
+    }
+    fs::File::create(&target).map_err(AppError::from)?;
+    let s = normalize_display_path(&target);
+    history::record(&state, UndoOp::NewFile { path: s.clone() });
+    Ok(s)
+}
+
+#[tauri::command]
+pub fn rename_path(
+    state: State<'_, AppState>,
+    path: String,
+    new_name: String,
+) -> Result<String, AppError> {
+    validate_name(&new_name)?;
+    let src = resolve_input(&path);
+    let parent = src
+        .parent()
+        .ok_or_else(|| AppError::new("INVALID_NAME", "无法重命名根目录"))?;
+    let target = parent.join(&new_name);
+    let src_s = normalize_display_path(&src);
+    let target_s = normalize_display_path(&target);
+    if src_s == target_s {
+        return Ok(target_s);
+    }
+    if path_exists(&target) {
+        return Err(AppError::new(
+            "ALREADY_EXISTS",
+            format!("“{}”已存在", new_name),
+        ));
+    }
+    fs::rename(&src, &target).map_err(AppError::from)?;
+    history::record(
+        &state,
+        UndoOp::Rename {
+            from: src_s,
+            to: target_s.clone(),
+        },
+    );
+    Ok(target_s)
+}
+
+#[tauri::command]
+pub fn create_symlink(target: String, dir: String) -> Result<String, AppError> {
+    let src = resolve_input(&target);
+    if !path_exists(&src) {
+        return Err(AppError::new("NOT_FOUND", "目标不存在"));
+    }
+    let parent = resolve_input(&dir);
+    if !parent.is_dir() {
+        return Err(AppError::new("NOT_A_DIRECTORY", "当前不是文件夹"));
+    }
+    let name = src
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "链接".to_string());
+    let link_path = unique_path(&parent.join(format!("{} - 快捷方式", name)));
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&src, &link_path).map_err(AppError::from)?;
+    }
+    #[cfg(windows)]
+    {
+        if src.is_dir() {
+            std::os::windows::fs::symlink_dir(&src, &link_path).map_err(AppError::from)?;
+        } else {
+            std::os::windows::fs::symlink_file(&src, &link_path).map_err(AppError::from)?;
+        }
+    }
+    Ok(normalize_display_path(&link_path))
+}
+
+#[tauri::command]
+pub fn plan_transfer(
+    sources: Vec<String>,
+    dest: String,
+    op: String,
+) -> Result<Vec<Conflict>, AppError> {
+    transfer::plan_transfer(&sources, &dest, &op)
+}
+
+#[tauri::command]
+pub fn start_transfer(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    req: TransferRequest,
+) -> Result<String, AppError> {
+    transfer::start_transfer(app, state.history.clone(), state.tasks.clone(), req)
+}
+
+#[tauri::command]
+pub fn pause_task(state: State<'_, AppState>, task_id: String, pause: bool) {
+    let tasks = state.tasks.lock().unwrap();
+    if let Some(ctrl) = tasks.get(&task_id) {
+        let cur = ctrl.load(Ordering::SeqCst);
+        if cur != 2 {
+            ctrl.store(if pause { 1 } else { 0 }, Ordering::SeqCst);
+        }
+    }
+}
+
+#[tauri::command]
+pub fn cancel_task(state: State<'_, AppState>, task_id: String) {
+    let tasks = state.tasks.lock().unwrap();
+    if let Some(ctrl) = tasks.get(&task_id) {
+        ctrl.store(2, Ordering::SeqCst);
+    }
+}
+
+#[tauri::command]
+pub fn trash_delete(
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+) -> Result<Vec<TrashEntry>, AppError> {
+    let mut journal = state.journal.lock().unwrap();
+    let done = trash::do_trash(&paths, &mut journal, &state.data_dir);
+    drop(journal);
+    if !done.is_empty() {
+        history::record(
+            &state,
+            UndoOp::Trash {
+                originals: done.iter().map(|e| e.original_path.clone()).collect(),
+            },
+        );
+    }
+    Ok(done)
+}
+
+#[tauri::command]
+pub fn trash_list(state: State<'_, AppState>) -> Result<Vec<TrashEntry>, AppError> {
+    let journal = state.journal.lock().unwrap();
+    Ok(journal
+        .iter()
+        .filter(|e| path_exists(Path::new(&e.trashed_path)))
+        .cloned()
+        .collect())
+}
+
+#[tauri::command]
+pub fn trash_restore(state: State<'_, AppState>, ids: Vec<String>) -> Result<Vec<String>, AppError> {
+    let mut journal = state.journal.lock().unwrap();
+    Ok(trash::restore_entries(&ids, &mut journal, &state.data_dir))
+}
+
+#[tauri::command]
+pub fn trash_purge(state: State<'_, AppState>, ids: Vec<String>) -> Result<(), AppError> {
+    let mut journal = state.journal.lock().unwrap();
+    trash::purge_entries(&ids, &mut journal, &state.data_dir);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn trash_purge_old(state: State<'_, AppState>, days: u64) -> Result<usize, AppError> {
+    let mut journal = state.journal.lock().unwrap();
+    let removed = trash::purge_older_than(&mut journal, &state.data_dir, days);
+    Ok(removed)
+}
+
+#[tauri::command]
+pub fn trash_empty(state: State<'_, AppState>) -> Result<(), AppError> {
+    let mut journal = state.journal.lock().unwrap();
+    trash::empty(&mut journal, &state.data_dir);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn permanent_delete(paths: Vec<String>) -> Result<(), AppError> {
+    let mut first_err: Option<AppError> = None;
+    for p in paths {
+        if let Err(e) = remove_any(&resolve_input(&p)) {
+            if first_err.is_none() {
+                first_err = Some(e);
+            }
+        }
+    }
+    match first_err {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
+
+#[tauri::command]
+pub fn undo(state: State<'_, AppState>) -> Result<HistoryResult, AppError> {
+    let message = history::undo(&state)?;
+    Ok(HistoryResult {
+        message,
+        status: history::status(&state),
+    })
+}
+
+#[tauri::command]
+pub fn redo(state: State<'_, AppState>) -> Result<HistoryResult, AppError> {
+    let message = history::redo(&state)?;
+    Ok(HistoryResult {
+        message,
+        status: history::status(&state),
+    })
+}
+
+#[tauri::command]
+pub fn history_status(state: State<'_, AppState>) -> HistoryStatus {
+    history::status(&state)
+}
+
+#[tauri::command]
+pub fn search_start(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    root: String,
+    query: String,
+) -> Result<String, AppError> {
+    if query.trim().is_empty() {
+        return Err(AppError::new("INVALID_ARGS", "搜索内容不能为空"));
+    }
+    search::start(app, state.searches.clone(), root, query)
+}
+
+#[tauri::command]
+pub fn search_cancel(state: State<'_, AppState>, search_id: String) {
+    search::cancel(&state.searches, &search_id);
+}
+
+#[tauri::command]
+pub fn watch_dir(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<(), AppError> {
+    use notify::Watcher;
+    if path == "trash://" || path.is_empty() {
+        return Ok(());
+    }
+    let p = resolve_input(&path);
+    if !p.is_dir() {
+        return Ok(());
+    }
+    // 支持同时监听多个目录（双栏、多标签、多窗口），而不是只监听最后一个
+    let mut watcher_guard = state.watcher.lock().unwrap();
+    let mut watched = state.watched_paths.lock().unwrap();
+    if watcher_guard.is_none() {
+        let (tx, rx) = std::sync::mpsc::channel::<std::path::PathBuf>();
+        let watcher =
+            notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+                if let Ok(ev) = res {
+                    for p in ev.paths {
+                        let _ = tx.send(p);
+                    }
+                }
+            })
+            .map_err(|e| AppError::new("IO_ERROR", format!("无法监听目录: {}", e)))?;
+        // 先保持 watcher 存活，再启动事件分发线程
+        let watched_for_thread = state.watched_paths.clone();
+        let app_handle = app.clone();
+        std::thread::spawn(move || {
+            use tauri::Emitter;
+            while let Ok(first) = rx.recv() {
+                let mut changed = vec![first];
+                while let Ok(p) =
+                    rx.recv_timeout(std::time::Duration::from_millis(160))
+                {
+                    changed.push(p);
+                }
+                let roots: Vec<(std::path::PathBuf, String)> = {
+                    let map = watched_for_thread.lock().unwrap();
+                    map.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+                };
+                let mut emitted: HashSet<String> = HashSet::new();
+                for (root, disp) in roots {
+                    let touched = changed
+                        .iter()
+                        .any(|c| c == &root || c.starts_with(&root));
+                    if touched && emitted.insert(disp.clone()) {
+                        let _ = app_handle.emit(
+                            "fs-changed",
+                            serde_json::json!({ "path": disp }),
+                        );
+                    }
+                }
+            }
+        });
+        *watcher_guard = Some(watcher);
+    }
+    if !watched.contains_key(&p) {
+        watcher_guard
+            .as_mut()
+            .unwrap()
+            .watch(&p, notify::RecursiveMode::NonRecursive)
+            .map_err(|e| AppError::new("IO_ERROR", format!("无法监听目录: {}", e)))?;
+        let display = normalize_display_path(&p);
+        watched.insert(p, display);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn clipboard_set_files(
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+    cut: bool,
+) -> Result<(), AppError> {
+    platform::clipboard_set_files(&paths)?;
+    let mut c = state.clipboard.lock().unwrap();
+    c.paths = paths;
+    c.cut = cut;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn clipboard_get_files(state: State<'_, AppState>) -> Result<ClipboardFiles, AppError> {
+    let paths: Vec<String> = platform::clipboard_get_files()?
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .collect();
+    let c = state.clipboard.lock().unwrap();
+    let cut = c.cut
+        && !c.paths.is_empty()
+        && {
+            let mut a = c.paths.clone();
+            let mut b = paths.clone();
+            a.sort();
+            b.sort();
+            a == b
+        };
+    Ok(ClipboardFiles { paths, cut })
+}
+
+#[tauri::command]
+pub fn clipboard_mark_cut_done(state: State<'_, AppState>) {
+    let mut c = state.clipboard.lock().unwrap();
+    c.cut = false;
+    c.paths.clear();
+    drop(c);
+    platform::clear_clipboard();
+}
+
+#[tauri::command]
+pub fn open_path(path: String) -> Result<(), AppError> {
+    platform::open_path(&resolve_input(&path).to_string_lossy())
+}
+
+#[tauri::command]
+pub fn open_with(path: String, app_path: String) -> Result<(), AppError> {
+    platform::open_with(&resolve_input(&path).to_string_lossy(), &app_path)
+}
+
+#[tauri::command]
+pub fn open_paths(paths: Vec<String>) -> Result<(), AppError> {
+    let mut first_err: Option<AppError> = None;
+    for p in paths {
+        if let Err(e) = platform::open_path(&resolve_input(&p).to_string_lossy()) {
+            if first_err.is_none() {
+                first_err = Some(e);
+            }
+        }
+    }
+    match first_err {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
+
+#[tauri::command]
+pub fn open_with_many(paths: Vec<String>, app_path: String) -> Result<(), AppError> {
+    let mut first_err: Option<AppError> = None;
+    for p in paths {
+        if let Err(e) = platform::open_with(&resolve_input(&p).to_string_lossy(), &app_path) {
+            if first_err.is_none() {
+                first_err = Some(e);
+            }
+        }
+    }
+    match first_err {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
+
+fn thumb_hash(input: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in input {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+fn generate_thumbnail(data_dir: &Path, raw_path: &str, size: u32) -> Result<String, AppError> {
+    let path = resolve_input(raw_path);
+    let md = fs::metadata(&path).map_err(AppError::from)?;
+    if !md.is_file() {
+        return Err(AppError::new("INVALID_ARGS", "仅支持文件缩略图"));
+    }
+    let modified = millis(md.modified());
+    let len = md.len();
+    let size = size.clamp(32, 512);
+    let key = format!("{}|{}|{}|{}", path.to_string_lossy(), modified, len, size);
+    let hash = thumb_hash(key.as_bytes());
+    let cache_dir = data_dir.join("thumbnails");
+    let _ = fs::create_dir_all(&cache_dir);
+    let cache_path = cache_dir.join(format!("{:016x}.png", hash));
+
+    let bytes = if cache_path.exists() {
+        fs::read(&cache_path).map_err(AppError::from)?
+    } else {
+        #[cfg(target_os = "macos")]
+        {
+            let tmp_dir = cache_dir.join(format!(".tmp-{}-{}", hash, now_millis()));
+            fs::create_dir_all(&tmp_dir).map_err(AppError::from)?;
+            let status = std::process::Command::new("qlmanage")
+                .arg("-t")
+                .arg("-s")
+                .arg(size.to_string())
+                .arg("-o")
+                .arg(&tmp_dir)
+                .arg(&path)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+            let mut produced: Option<std::path::PathBuf> = None;
+            if status.map(|s| s.success()).unwrap_or(false) {
+                if let Ok(rd) = fs::read_dir(&tmp_dir) {
+                    for item in rd.flatten() {
+                        let p = item.path();
+                        if p.extension()
+                            .map(|e| e.eq_ignore_ascii_case("png"))
+                            .unwrap_or(false)
+                        {
+                            produced = Some(p);
+                            break;
+                        }
+                    }
+                }
+            }
+            let Some(produced_path) = produced else {
+                let _ = fs::remove_dir_all(&tmp_dir);
+                return Err(AppError::new("THUMBNAIL_FAILED", "无法生成缩略图"));
+            };
+            let out = fs::read(&produced_path).map_err(AppError::from)?;
+            let _ = fs::remove_dir_all(&tmp_dir);
+            let _ = fs::write(&cache_path, &out);
+            out
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            return Err(AppError::new("UNSUPPORTED", "当前平台暂不支持缩略图"));
+        }
+    };
+
+    use base64::Engine;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Ok(format!("data:image/png;base64,{}", b64))
+}
+
+#[tauri::command]
+pub async fn get_thumbnail(
+    state: State<'_, AppState>,
+    path: String,
+    size: u32,
+) -> Result<String, AppError> {
+    let data_dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || generate_thumbnail(&data_dir, &path, size))
+        .await
+        .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub fn list_apps() -> Vec<AppItem> {
+    platform::list_apps()
+        .into_iter()
+        .map(|(name, path)| AppItem { name, path })
+        .collect()
+}
+
+#[tauri::command]
+pub fn reveal_in_finder(path: String) -> Result<(), AppError> {
+    platform::reveal(&resolve_input(&path).to_string_lossy())
+}
+
+#[tauri::command]
+pub fn open_terminal(path: String) -> Result<(), AppError> {
+    platform::open_terminal(&resolve_input(&path).to_string_lossy())
+}
+
+#[tauri::command]
+pub fn quick_look_toggle(state: State<'_, AppState>, path: String) -> Result<bool, AppError> {
+    platform::quick_look_toggle(&state, &resolve_input(&path).to_string_lossy())
+}
+
+#[tauri::command]
+pub fn close_quick_look(state: State<'_, AppState>) {
+    platform::close_quick_look(&state);
+}
+
+#[tauri::command]
+pub fn eject_volume(path: String) -> Result<(), AppError> {
+    platform::eject_volume(&path)
+}
+
+#[tauri::command]
+pub fn has_full_disk_access() -> bool {
+    platform::has_full_disk_access()
+}
+
+#[tauri::command]
+pub fn open_full_disk_access_settings() -> Result<(), AppError> {
+    platform::open_full_disk_access_settings()
+}
+
+fn settings_path(state: &AppState) -> std::path::PathBuf {
+    state.data_dir.join("settings.json")
+}
+
+#[tauri::command]
+pub fn load_settings(state: State<'_, AppState>) -> Result<Value, AppError> {
+    let _guard = state.settings_lock.lock().unwrap();
+    match fs::read_to_string(settings_path(&state)) {
+        Ok(s) => Ok(serde_json::from_str(&s).unwrap_or(Value::Null)),
+        Err(_) => Ok(Value::Null),
+    }
+}
+
+#[tauri::command]
+pub fn save_settings(state: State<'_, AppState>, settings: Value) -> Result<(), AppError> {
+    let _guard = state.settings_lock.lock().unwrap();
+    let s = serde_json::to_string_pretty(&settings).unwrap_or_else(|_| "{}".to_string());
+    fs::write(settings_path(&state), s).map_err(AppError::from)
+}
+
+fn state_file_path(state: &AppState) -> std::path::PathBuf {
+    state.data_dir.join("state.json")
+}
+
+fn read_state_file(state: &AppState) -> Value {
+    fs::read_to_string(state_file_path(state))
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .unwrap_or_else(|| serde_json::json!({ "windows": {} }))
+}
+
+#[tauri::command]
+pub fn load_window_states(state: State<'_, AppState>) -> Result<HashMap<String, Value>, AppError> {
+    let _guard = state.state_file_lock.lock().unwrap();
+    let v = read_state_file(&state);
+    let mut out = HashMap::new();
+    if let Some(obj) = v.get("windows").and_then(|w| w.as_object()) {
+        for (k, val) in obj {
+            out.insert(k.clone(), val.clone());
+        }
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn save_window_state(
+    state: State<'_, AppState>,
+    label: String,
+    value: Value,
+) -> Result<(), AppError> {
+    let _guard = state.state_file_lock.lock().unwrap();
+    let mut v = read_state_file(&state);
+    if !v.is_object() {
+        v = serde_json::json!({ "windows": {} });
+    }
+    let windows = v
+        .as_object_mut()
+        .unwrap()
+        .entry("windows".to_string())
+        .or_insert_with(|| serde_json::json!({}));
+    if let Some(map) = windows.as_object_mut() {
+        map.insert(label, value);
+    }
+    let s = serde_json::to_string_pretty(&v).unwrap_or_else(|_| "{}".to_string());
+    fs::write(state_file_path(&state), s).map_err(AppError::from)
+}
+
+#[tauri::command]
+pub fn remove_window_state(state: State<'_, AppState>, label: String) -> Result<(), AppError> {
+    let _guard = state.state_file_lock.lock().unwrap();
+    let mut v = read_state_file(&state);
+    if let Some(map) = v
+        .get_mut("windows")
+        .and_then(|w| w.as_object_mut())
+    {
+        map.remove(&label);
+    }
+    let s = serde_json::to_string_pretty(&v).unwrap_or_else(|_| "{}".to_string());
+    fs::write(state_file_path(&state), s).map_err(AppError::from)
+}
+
+#[cfg(test)]
+mod thumbnail_tests {
+    use super::*;
+
+    #[test]
+    fn generate_thumbnail_creates_data_url() {
+        let dir = std::env::temp_dir().join(format!("fm-thumb-test-{}", now_millis()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("app-icon.png");
+        let url = generate_thumbnail(&dir, &src.to_string_lossy(), 128).unwrap();
+        assert!(url.starts_with("data:image/png;base64,"));
+        assert!(url.len() > 1000);
+        // 第二次应命中缓存
+        let url2 = generate_thumbnail(&dir, &src.to_string_lossy(), 128).unwrap();
+        assert_eq!(url, url2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+/* ---------------- 第二批命令：压缩包 / 批量重命名 / 重复文件 / 哈希 / 属性 ---------------- */
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameItem {
+    pub from: String,
+    pub to_name: String,
+}
+
+#[tauri::command]
+pub fn rename_many(
+    state: State<'_, AppState>,
+    items: Vec<RenameItem>,
+) -> Result<Vec<String>, AppError> {
+    if items.is_empty() {
+        return Ok(vec![]);
+    }
+    let mut source_set = std::collections::HashSet::new();
+    for it in &items {
+        source_set.insert(resolve_input(&it.from));
+    }
+    let mut pairs: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
+    let mut target_set = std::collections::HashSet::new();
+    for it in &items {
+        validate_name(&it.to_name)?;
+        let src = resolve_input(&it.from);
+        if !path_exists(&src) {
+            return Err(AppError::new("NOT_FOUND", format!("{} 不存在", it.from)));
+        }
+        let parent = src
+            .parent()
+            .ok_or_else(|| AppError::new("INVALID_NAME", "无法重命名根目录"))?;
+        let target = parent.join(&it.to_name);
+        if src == target {
+            continue;
+        }
+        if !source_set.contains(&target) && path_exists(&target) {
+            return Err(AppError::new(
+                "ALREADY_EXISTS",
+                format!("“{}”已存在", it.to_name),
+            ));
+        }
+        if !target_set.insert(target.clone()) {
+            return Err(AppError::new("ALREADY_EXISTS", "存在重复的目标名称"));
+        }
+        pairs.push((src, target));
+    }
+    if pairs.is_empty() {
+        return Ok(vec![]);
+    }
+
+    // 第一阶段：全部改到临时名，避免名称互换/链式改名冲突
+    let mut temps: Vec<std::path::PathBuf> = Vec::new();
+    for (i, (src, _)) in pairs.iter().enumerate() {
+        let parent = src.parent().unwrap();
+        let temp = parent.join(format!(".fm-rename-tmp-{}-{}", now_millis(), i));
+        if let Err(e) = fs::rename(src, &temp) {
+            for (j, (orig, _)) in pairs.iter().enumerate().take(i) {
+                let _ = fs::rename(&temps[j], orig);
+            }
+            return Err(AppError::from(e));
+        }
+        temps.push(temp);
+    }
+
+    // 第二阶段：临时名改为目标名，失败则回滚
+    for (i, (_, target)) in pairs.iter().enumerate() {
+        if let Err(e) = fs::rename(&temps[i], target) {
+            for j in i..pairs.len() {
+                let _ = fs::rename(&temps[j], &pairs[j].0);
+            }
+            for j in 0..i {
+                let _ = fs::rename(&pairs[j].1, &pairs[j].0);
+            }
+            return Err(AppError::from(e));
+        }
+    }
+
+    let recorded: Vec<(String, String)> = pairs
+        .iter()
+        .map(|(s, t)| (normalize_display_path(s), normalize_display_path(t)))
+        .collect();
+    history::record(&state, UndoOp::BatchRename { pairs: recorded });
+    Ok(pairs
+        .iter()
+        .map(|(_, t)| normalize_display_path(t))
+        .collect())
+}
+
+#[tauri::command]
+pub fn begin_file_drag(window: tauri::WebviewWindow, paths: Vec<String>) -> Result<(), AppError> {
+    let w = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let _ = platform::start_drag(&w, paths);
+        })
+        .map_err(|e| AppError::new("IO_ERROR", e.to_string()))
+}
+
+#[tauri::command]
+pub async fn archive_list(
+    path: String,
+    password: Option<String>,
+) -> Result<Vec<crate::archive::ArchiveEntry>, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::archive::list(&path, password.as_deref())
+    })
+    .await
+    .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn archive_extract(
+    app: AppHandle,
+    path: String,
+    dest: String,
+    entries: Option<Vec<String>>,
+    password: Option<String>,
+) -> Result<usize, AppError> {
+    let task_id = format!("a{}", now_millis());
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::archive::extract(&app, &task_id, &path, &dest, entries, password.as_deref())
+    })
+    .await
+    .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn archive_verify_password(path: String, password: String) -> Result<bool, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::archive::verify_password(&path, &password)
+    })
+    .await
+    .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn archive_compress(
+    app: AppHandle,
+    sources: Vec<String>,
+    dest_dir: String,
+) -> Result<String, AppError> {
+    let task_id = format!("a{}", now_millis());
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::archive::compress(&app, &task_id, &sources, &dest_dir)
+    })
+    .await
+    .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn archive_compress_advanced(
+    app: AppHandle,
+    sources: Vec<String>,
+    dest_dir: String,
+    options: crate::archive::CompressOptions,
+) -> Result<String, AppError> {
+    let task_id = format!("a{}", now_millis());
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::archive::compress_advanced(&app, &task_id, &sources, &dest_dir, &options)
+    })
+    .await
+    .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn archive_add_files(path: String, files: Vec<String>) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || crate::archive::add_files_to_zip(&path, &files))
+        .await
+        .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn archive_remove_entries(path: String, names: Vec<String>) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::archive::remove_entries_from_zip(&path, &names)
+    })
+    .await
+    .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub fn dup_start(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    root: String,
+) -> Result<String, AppError> {
+    crate::tools::start_duplicates(app, state.searches.clone(), root)
+}
+
+#[tauri::command]
+pub fn dup_cancel(state: State<'_, AppState>, id: String) {
+    search::cancel(&state.searches, &id);
+}
+
+#[tauri::command]
+pub async fn compute_file_hash(path: String, algo: String) -> Result<String, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::tools::compute_hash(&resolve_input(&path), &algo)
+    })
+    .await
+    .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub fn set_file_attr(
+    path: String,
+    hidden: Option<bool>,
+    readonly: Option<bool>,
+) -> Result<(), AppError> {
+    crate::tools::set_attributes(&path, hidden, readonly)
+}
+
+#[tauri::command]
+pub fn read_text_preview(
+    path: String,
+    max_bytes: Option<u32>,
+) -> Result<crate::tools::TextPreview, AppError> {
+    crate::tools::read_text_preview(&path, max_bytes)
+}
+
+
+#[tauri::command]
+pub fn history_list(state: State<'_, AppState>) -> history::HistoryLogResult {
+    history::list(&state)
+}
+
+#[tauri::command]
+pub fn set_history_recording(state: State<'_, AppState>, enabled: bool) {
+    history::set_recording(&state, enabled);
+}
+
+#[tauri::command]
+pub fn open_url(url: String) -> Result<(), AppError> {
+    platform::open_url(&url)
+}
+
+#[tauri::command]
+pub fn set_file_tags(path: String, tags: Vec<String>) -> Result<(), AppError> {
+    crate::tools::write_tags(&path, &tags)
+}
+
+#[tauri::command]
+pub fn set_file_comment(path: String, comment: String) -> Result<(), AppError> {
+    crate::tools::write_comment(&path, &comment)
+}
+
+#[tauri::command]
+pub fn set_file_time(
+    path: String,
+    modified_ms: Option<i64>,
+    accessed_ms: Option<i64>,
+) -> Result<(), AppError> {
+    crate::tools::set_times(&path, modified_ms, accessed_ms)
+}
