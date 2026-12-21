@@ -72,7 +72,7 @@ jobs:
             - macOS: `.app` / `.dmg`
             - Linux: `.deb` / `.rpm` / `.AppImage`
 
-            See README.md / README.en.md for details.
+            See README.md for details (multiple languages available).
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

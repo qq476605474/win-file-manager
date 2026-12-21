@@ -1,149 +1,150 @@
-# WinFile（Windows 风格文件管理器）
+# WinFile (Windows-style File Manager)
 
-[English](README.en.md) | 简体中文
+English | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Italiano](README.it.md) | [Español](README.es.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
 
-一款 macOS 优先、交互与外观贴近 Windows 资源管理器的文件管理器。后端使用 Rust + Tauri 2，通过平台适配层预留 Windows / Linux 扩展能力；当前重点支持 macOS，并提供 Linux 构建工作流。
+A macOS-first file manager designed to feel and work like Windows File Explorer. The backend uses Rust + Tauri 2 with a platform abstraction layer for future Windows / Linux support. macOS is the primary target; a Linux CI build workflow is included.
 
-## 主要功能
+## Features
 
-### 窗口、标签页与多窗格
-- 多标签页、多窗口、会话恢复（标签、路径、窗口位置与尺寸）
-- 标签页右键菜单：复制、刷新、关闭当前 / 其他 / 左侧 / 右侧 / 全部
-- “所有标签页”下拉入口（`Ctrl+Shift+A` / `Cmd+Shift+A`）快速切换标签
-- 双栏模式：左右窗格独立导航、拖动分隔条调整比例、窗格间拖拽移动
-- 关闭标签页/窗口状态记忆、新建窗口、全屏、窗口置顶
+### Windows, tabs & panes
+- Multiple tabs, multiple windows, session restore (tabs, paths, window bounds)
+- Tab context menu: duplicate, refresh, close current / others / left / right / all
+- "All tabs" dropdown (`Ctrl+Shift+A` / `Cmd+Shift+A`) for quick switching
+- Dual-pane mode with independent navigation, resizable splitter, and drag-to-move between panes
+- New window, full screen, window state memory
 
-### 导航与侧边栏
-- Windows 风格面包屑地址栏（每级可点击、可下拉选择同级/子目录）
-- `Ctrl+L` / `Alt+D` 编辑完整路径，支持 `~`、相对路径与路径补全；长路径可滚动或点右侧编辑按钮
-- 前进 / 后退 / 上一级 / 刷新（`F5`）、历史记录
-- 快速访问：主目录、桌面、文稿、下载、图片、视频、音乐、应用程序、共享、回收站；支持固定自定义位置
-- “共享”视图：汇总 macOS 文件共享设置中共享给其他人的目录
-- “位置”分类：自动发现 iCloud 云盘、OneDrive / Google Drive / Dropbox 等云盘目录，以及网络位置（`/Volumes`）
-- 目录树懒加载；磁盘/卷列表、容量显示与外置盘推出
+### Navigation & sidebar
+- Windows-style breadcrumb address bar with sibling/subfolder dropdowns
+- `Ctrl+L` / `Alt+D` to edit the full path; supports `~`, relative paths, and path completion
+- Back / forward / up / refresh (`F5`) with history
+- Quick access: Home, Desktop, Documents, Downloads, Pictures, Videos, Music, Applications, Shared, Trash; pin custom folders
+- "Shared" virtual view: lists folders shared via macOS File Sharing (`sharing -l`)
+- "Locations" section: iCloud Drive, OneDrive / Google Drive / Dropbox folders discovered automatically, and Network Locations (`/Volumes`)
+- Lazy-loaded folder tree; disks/volumes with capacity bars and eject support
 
-### 文件列表与展示
-- 详细信息视图（列显隐、列宽自适应与拖动记忆、点击排序）
-- 图标视图（小 / 中 / 大 / 超大图标）
-- 按名称 / 修改时间 / 创建时间 / 类型 / 大小排序，支持升降序、自然排序、文件夹优先、按目录记忆
-- 即时过滤、递归搜索（可取消，显示所在位置）
-- 显示/隐藏隐藏文件（隐藏文件弱化显示）、显示/隐藏扩展名
-- 图片/视频/PDF 缩略图（`qlmanage` 生成并缓存）
-- 虚拟滚动大目录、状态栏信息（项目数、选中数、选中大小、卷容量）
-- 实时文件监听（支持同时监听多个目录/窗格），变更自动刷新
+### File listing
+- Details view (column visibility, adaptive/resizable widths, click-to-sort)
+- Icon view (small / medium / large / extra large)
+- Sort by name / modified / created / type / size, ascending/descending, natural sort, folders first, per-folder memory
+- Attribute filters: name regex, file extensions, file kind, modified/created date (today, 7 days, 30 days, year, specific year+month, custom range), size range
+- Instant filter and recursive search (cancellable, shows parent location)
+- Show/hide hidden files (visually dimmed when shown), show/hide extensions
+- Thumbnails for images / videos / PDF via `qlmanage` with cache
+- Virtual scrolling for large folders; status bar items, selection count/size, volume info
+- Live directory watcher supporting multiple watched folders/panes simultaneously
 
-### 文件操作
-- 新建文件夹、新建文本文档、就地重命名、批量重命名（前缀/后缀/扩展名/序号/模板/正则替换）
-- 复制、剪切、粘贴、复制路径、复制为多种格式、复制到 / 移动到、发送到、创建符号链接
-- 冲突处理：替换 / 跳过 / 保留两者（自动重命名），支持全部应用
-- 后台传输队列：进度、速度、暂停 / 继续 / 取消
-- 移动到回收站、永久删除、回收站浏览 / 还原 / 彻底删除 / 清空
-- 撤销 / 重做与操作历史面板（可在设置中关闭记录）
-- 重复文件查找（大小分组 + SHA-256 内容哈希）
-- 属性对话框：大小、磁盘占用、包含项目数、Finder 标签与备注、修改时间、SHA-256 / SHA-1 / MD5 哈希
-- 与系统剪贴板文件互通（原生 `NSPasteboard`）
-- 隐藏 / 只读属性切换
+### File operations
+- New folder, new text document, inline rename, batch rename (prefix/suffix/extension/number/template/regex replace)
+- Copy, cut, paste, copy path, copy as multiple formats, copy/move to, send to, create symlink
+- Conflict handling: replace / skip / keep both (auto rename), apply to all
+- Background transfer queue with progress, speed, pause/resume/cancel
+- Move to Trash, permanent delete, Trash browser with restore/purge/empty
+- Undo/redo and operation history panel (recording can be disabled in Settings)
+- Duplicate finder (size grouping + SHA-256 content hash)
+- Properties: size, disk usage, item count, Finder tags & comments, modified time, SHA-256 / SHA-1 / MD5
+- System clipboard file interoperability via native `NSPasteboard`
+- Toggle hidden / read-only attributes
 
-### 压缩包
-- 支持 ZIP / TAR / TAR.GZ / TGZ / GZ / 7Z / RAR / 分卷（`.001`）
-- 浏览压缩包条目（大小、压缩后大小、修改时间、加密标记）
-- 解压全部 / 解压所选 / 解压到指定目录
-- 加密压缩包：ZIP（AES-256）与 7z / rar 密码输入与校验，错误密码可重试
-- 压缩为 ZIP / 7Z，支持密码、分卷大小、自定义文件名
-- ZIP 原地添加 / 删除文件（加密包拒绝原地编辑）
-- 7z / rar / 分卷依赖本机 `7zz`（7-Zip CLI，自动查找 Homebrew 路径）
+### Archives
+- ZIP / TAR / TAR.GZ / TGZ / GZ / 7Z / RAR / split volumes (`.001`)
+- Browse entries (size, compressed size, modified time, encryption badge)
+- Extract all / selected / to a chosen folder
+- Encrypted archives: ZIP (AES-256) and 7z / rar password prompt with verification and retry on wrong password
+- Compress to ZIP / 7Z with password, split size, and custom name
+- Add/remove files in-place for ZIP (unencrypted only)
+- 7z / rar / split support requires `7zz` (7-Zip CLI) installed on the machine
 
-### 预览与 Quick Look
-- 右侧预览窗格：图片缩放/旋转、文本/代码、Markdown（DOMPurify 清洗）、PDF、音视频
-- 空格触发系统 Quick Look
+### Preview & Quick Look
+- Right-side preview pane: image zoom/rotate, text/code, Markdown (sanitized with DOMPurify), PDF, audio/video
+- `Space` opens system Quick Look
 
-### 外观、语言与快捷键
-- 浅色 / 深色 / 跟随系统，主题色自定义
-- 界面字体与字体大小（小 / 标准 / 大 / 特大），界面密度（标准 / 紧凑）
-- 工具栏样式：现代命令栏 / Win10 Ribbon 功能区
-- 界面语言：跟随系统（默认）/ 简体中文 / 繁體中文 / English / Français / Deutsch / Italiano / Español / 日本語 / 한국어，切换即时生效
-- 键位方案：Windows 风格（Ctrl）/ macOS 风格（Cmd）
-- 快捷键速查与自定义快捷键（冲突检测、单项/全部重置）
-- 细滚动条样式
+### Appearance, language & shortcuts
+- Light / dark / follow system, custom accent color
+- UI font and font size (small / normal / large / extra large), density (normal / compact)
+- Toolbar style: modern command bar / Win10 Ribbon
+- Language: Follow System (default) / 简体中文 / 繁體中文 / English / Français / Deutsch / Italiano / Español / 日本語 / 한국어, applied instantly
+- Keymap presets: Windows (Ctrl) / macOS (Cmd)
+- Shortcut reference and custom shortcuts (conflict detection, reset per item / all)
+- Thin scrollbars
 
-### 系统集成
-- 系统托盘（单色模板图标）与全局快捷键 `Cmd+Shift+F` 显示/隐藏窗口
-- 原生 macOS 菜单栏（应用、文件、编辑、视图、窗口、帮助），随语言切换重建，包含系统“服务”子菜单
-- 拖出文件到 Finder / 其他应用（原生 `NSDraggingSession`），支持从 Finder 拖入与窗口间拖放
-- 完全磁盘访问权限检测与引导、重启应用
-- 自动更新（接入 `tauri-plugin-updater`，正式发布前需配置自己的签名密钥与发布产物）
+### System integration
+- System tray (monochrome template icon) and global hotkey `Cmd+Shift+F` to show/hide the window
+- Native macOS menu bar (App, File, Edit, View, Window, Help), rebuilt on language change, including the system Services submenu
+- Drag files out to Finder / other apps via native `NSDraggingSession`; drag in from Finder and drop between windows
+- Full Disk Access detection and guidance; restart app helper
+- Auto-update via `tauri-plugin-updater` + `tauri-plugin-process`
 
-## 已知限制
+## Known limitations
 
-- 主要面向 macOS；Linux 通过 GitHub Actions 构建 `.deb` / `.rpm` / AppImage；Windows 暂不提供打包。
-- 7z / rar / 分卷的浏览、解压与创建依赖本机安装 `7zz`；RAR 仅支持查看与解压，不支持创建；ZIP 原地增删仅适用于未加密压缩包。
-- 原生拖出到 Finder / 跨窗口拖放依赖 macOS `NSDraggingSession`，拖入本应用其他窗口当前按复制处理。
-- 应用菜单包含系统 Services 子菜单，但未注册本应用作为 Finder 右键服务提供者。
-- 多语言通过运行时 UI 翻译实现，极少数后端错误文本或动态拼接文案可能仍为中文。
-- 回收站为本应用自建日志（`~/Library/Application Support/win-file-manager/trash-journal.json`），不展示 Finder 中删除的其他文件。
-- 应用未开启沙盒；访问桌面、文稿、下载等受保护目录需要授予“完全磁盘访问权限”。
-- 应用使用 ad-hoc 签名，重新安装后系统可能要求重新授权完全磁盘访问权限。
+- macOS-first. Linux packages (`.deb` / `.rpm` / AppImage) are built in GitHub Actions; Windows packaging is not provided.
+- Viewing/extracting/creating 7z, rar, and split archives requires `7zz`; RAR is read/extract-only; in-place ZIP editing rejects encrypted archives.
+- Native drag-out and cross-window drops rely on macOS `NSDraggingSession`; drops into another window of this app currently copy.
+- The app menu includes the system Services submenu, but the app itself is not registered as a Finder context-menu service provider.
+- Translation is applied at runtime to the UI; a few backend error messages or dynamically composed strings may remain in Chinese.
+- Trash is backed by the app's own journal (`~/Library/Application Support/win-file-manager/trash-journal.json`) and does not list items deleted by Finder.
+- The app is not sandboxed; Full Disk Access may be required for protected folders such as Desktop, Documents, and Downloads.
+- The app is ad-hoc signed; macOS may ask you to re-grant Full Disk Access after reinstalling.
 
-## 自动更新说明
+## Auto-update notes
 
-已接入 `tauri-plugin-updater` + `tauri-plugin-process`：
+`tauri-plugin-updater` + `tauri-plugin-process` are integrated:
 
-- 启动时静默检查更新，发现新版本弹出提示（稍后更新 / 忽略当前版本 / 立即更新）
-- 设置页“软件更新”支持手动检查、下载进度、安装并重启
+- Silent update check on launch; prompts when a new version is available (later / ignore version / update now)
+- About WinFile → Software Update supports manual checks, download progress, install, and restart
 
-发布更新说明：
+Release & update pipeline:
 
-- 更新源：`https://github.com/qq476605474/win-file-manager/releases/latest/download/latest.json`
-- 已生成专用签名密钥对，公钥写入 `src-tauri/tauri.conf.json` 的 `plugins.updater.pubkey`；私钥保存在本地 `internal/win-file-manager.key`（不提交）并配置为仓库 Secret `TAURI_SIGNING_PRIVATE_KEY`
-- GitHub Actions 在推送 `v*` 标签时调用 `--config src-tauri/tauri.updater.conf.json` 生成 updater 产物、`.sig` 签名和 `latest.json` 并上传到 Release
-- 发布新版本时：提升 `package.json` / `src-tauri/tauri.conf.json` 中的 `version`，提交并推送新的 `vX.Y.Z` 标签即可；已安装的旧版本会在检查更新时获取到新版本
+- Update endpoint: `https://github.com/qq476605474/win-file-manager/releases/latest/download/latest.json`
+- A dedicated signing key pair is configured: the public key is stored in `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`); the private key is kept locally at `internal/win-file-manager.key` (not committed) and stored as the repository secret `TAURI_SIGNING_PRIVATE_KEY`
+- On `v*` tag pushes, GitHub Actions builds with `--config src-tauri/tauri.updater.conf.json`, generating updater artifacts, `.sig` signatures and `latest.json`, then uploads them to the Release
+- To publish a new version: bump `version` in `package.json` / `src-tauri/tauri.conf.json`, commit, and push a new `vX.Y.Z` tag; installed older versions will discover the update via the updater endpoint
 
-## 技术栈
+## Tech stack
 
-- **壳 / 后端**：Tauri 2 + Rust（`notify` 文件监听、`sysinfo` 卷信息、`walkdir` 搜索、`zip` / `tar` / `flate2` 压缩包）
-- **前端**：Vue 3 + TypeScript + Vite + Pinia
-- **UI**：Naive UI + `@vicons/fluent` 图标
-- **测试**：Rust 单元测试 + Vitest
+- **Shell / backend**: Tauri 2 + Rust (`notify`, `sysinfo`, `walkdir`, `zip` / `tar` / `flate2`)
+- **Frontend**: Vue 3 + TypeScript + Vite + Pinia
+- **UI**: Naive UI + `@vicons/fluent` icons
+- **Tests**: Rust unit tests + Vitest
 
-## 开发与构建
+## Development & build
 
 ```bash
 npm install
-npm run desktop:dev        # 启动开发模式（Tauri + Vite）
-npm run desktop:build      # 构建 macOS .app / .dmg
-npm test                   # 前端 Vitest
-npm run build              # 前端类型检查 + 构建
-cd src-tauri && cargo test # Rust 单元测试
+npm run desktop:dev        # start Tauri + Vite dev mode
+npm run desktop:build      # build macOS .app / .dmg
+npm test                   # frontend Vitest
+npm run build              # frontend type check + build
+cd src-tauri && cargo test # Rust unit tests
 ```
 
-开发模式下直接用浏览器打开 `http://localhost:1420` 会启用 UI 预览 Mock（`src/services/mockTauri.ts`，仅开发态动态加载，不进入生产包）。
+Opening `http://localhost:1420` in a browser during development enables the UI preview mock (`src/services/mockTauri.ts`, dynamically loaded in dev only and excluded from production builds).
 
-## 目录结构
+## Project layout
 
 ```
-src/                       Vue 3 前端
-  components/              界面组件
-  stores/                  Pinia 状态（settings / fs / transfer / ui / pane）
-  services/                Tauri invoke 封装、消息提示、开发态 Mock
-  utils/                   排序、格式化、路径选择、字体、快捷键、i18n、批量重命名
-  styles/main.css          主题变量与布局样式
-src-tauri/src/             Rust 后端
-  fs_util.rs               目录列举、面包屑、路径校验、文件属性
-  platform.rs              平台适配（macOS 实现 + Windows/Linux 占位）
-  transfer.rs              复制/移动、冲突策略、进度、暂停/取消
-  archive.rs               压缩包浏览、解压、压缩、加密与 ZIP 编辑
-  tools.rs                 哈希、重复文件、隐藏/只读、Finder 标签/备注、时间
-  trash.rs                 回收站日志与还原
-  history.rs               撤销 / 重做 / 操作历史
-  search.rs                递归搜索
-  menu.rs                  原生菜单栏与多语言菜单
-  commands.rs              Tauri 命令
-  lib.rs / state.rs        应用组装、托盘、全局快捷键与共享状态
-tests/                     Vitest 前端单元测试
+src/                       Vue 3 frontend
+  components/              UI components
+  stores/                  Pinia stores (settings / fs / transfer / ui / pane)
+  services/                Tauri invoke wrappers, feedback, dev mock
+  utils/                   sorting, formatting, paths, fonts, shortcuts, i18n, batch rename
+  styles/main.css          theme variables and layout styles
+src-tauri/src/             Rust backend
+  fs_util.rs               directory listing, breadcrumbs, validation, file properties
+  platform.rs              platform abstraction (macOS + Windows/Linux stubs)
+  transfer.rs              copy/move, conflict policy, progress, pause/cancel
+  archive.rs               archive browsing, extraction, compression, encryption, ZIP editing
+  tools.rs                 hashes, duplicates, hidden/read-only, Finder tags/comments, times
+  trash.rs                 Trash journal and restore
+  history.rs               undo / redo / operation history
+  search.rs                recursive search
+  menu.rs                  native menu bar and localization
+  commands.rs              Tauri commands
+  lib.rs / state.rs        app setup, tray, global hotkey, shared state
+tests/                     Vitest unit tests
 ```
 
-## 作者
+## Author
 
-- 作者：qq476605474
-- GitHub：<https://github.com/qq476605474>
-- B 站：<https://space.bilibili.com/29222259>
+- Author: qq476605474
+- GitHub: <https://github.com/qq476605474>
+- Bilibili: <https://space.bilibili.com/29222259>
