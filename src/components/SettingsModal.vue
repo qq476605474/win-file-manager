@@ -82,6 +82,12 @@
             <n-checkbox v-model:checked="s.columnVisibility.size">大小</n-checkbox>
           </n-space>
         </n-form-item>
+        <n-form-item label="表格边框">
+          <n-space align="center" :size="10">
+            <n-switch v-model:value="s.showTableBorders" size="small" />
+            <span class="settings-text dim">详细信息视图中显示表格边框线</span>
+          </n-space>
+        </n-form-item>
       </n-form>
 
       <n-divider class="settings-divider" />
@@ -100,6 +106,26 @@
         </n-form-item>
         <n-form-item label="显示文件扩展名">
           <n-switch v-model:value="s.showExtensions" size="small" />
+        </n-form-item>
+        <n-form-item label="侧边栏">
+          <n-space :size="16">
+            <n-checkbox v-model:checked="s.sidebarShowQuickAccess">快速访问</n-checkbox>
+            <n-checkbox v-model:checked="s.sidebarShowLocations">位置</n-checkbox>
+            <n-checkbox v-model:checked="s.sidebarShowTree">目录树</n-checkbox>
+            <n-checkbox v-model:checked="s.sidebarShowDisks">磁盘</n-checkbox>
+          </n-space>
+        </n-form-item>
+        <n-form-item label="快速访问">
+          <n-space :size="[16, 8]" class="quick-access-checks">
+            <n-checkbox
+              v-for="pl in quickAccessPlaces"
+              :key="pl.key"
+              :checked="!s.quickAccessHidden.includes(pl.key)"
+              @update:checked="(v: boolean) => setQuickAccessVisible(pl.key, v)"
+            >
+              {{ pl.name }}
+            </n-checkbox>
+          </n-space>
         </n-form-item>
         <n-form-item label="大小单位">
           <n-radio-group v-model:value="s.unit1024" size="small">
@@ -258,13 +284,31 @@ import {
 import { api } from '../services/api';
 import { useUiStore } from '../stores/ui';
 import { useSettingsStore } from '../stores/settings';
+import { useFsStore } from '../stores/fs';
 import { restartApp } from '../lib/updater';
 import { FONT_FAMILY_OPTIONS, FONT_SIZE_OPTIONS } from '../utils/font';
 import { LOCALE_OPTIONS } from '../utils/i18n';
+import { isDefaultQuickAccessPlace, placeKey } from '../utils/place';
 
 const ui = useUiStore();
 const settingsStore = useSettingsStore();
+const primaryFs = useFsStore();
 const s = computed(() => settingsStore.settings);
+const quickAccessPlaces = computed(() =>
+  primaryFs.sidebar.places
+    .filter(isDefaultQuickAccessPlace)
+    .map((pl) => ({ key: placeKey(pl), name: pl.name }))
+);
+
+function setQuickAccessVisible(key: string, visible: boolean) {
+  const hidden = settingsStore.settings.quickAccessHidden;
+  if (visible) {
+    settingsStore.settings.quickAccessHidden = hidden.filter((k) => k !== key);
+  } else if (!hidden.includes(key)) {
+    settingsStore.settings.quickAccessHidden = [...hidden, key];
+  }
+}
+
 const fda = ref(true);
 const fdaChecking = ref(false);
 

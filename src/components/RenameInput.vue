@@ -13,7 +13,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { NInput } from 'naive-ui';
 import { splitNameForRename } from '../utils/path';
 
@@ -23,21 +23,46 @@ const emit = defineEmits<{ commit: [value: string]; cancel: [] }>();
 const inputRef = ref();
 let finished = false;
 
-onMounted(() => {
-  const el = (inputRef.value?.inputElRef ??
+function getInputEl(): HTMLInputElement | null {
+  return (inputRef.value?.inputElRef ??
     inputRef.value?.$el?.querySelector('input')) as HTMLInputElement | null;
+}
+
+onMounted(() => {
+  const el = getInputEl();
   if (el) {
     el.focus();
     const { stem } = splitNameForRename(props.initial, props.isDir);
     el.setSelectionRange(0, stem.length);
   }
+  document.addEventListener('pointerdown', onOutsidePointerDown, true);
 });
+
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onOutsidePointerDown, true);
+});
+
+function commit() {
+  if (finished) return;
+  finished = true;
+  const el = getInputEl();
+  emit('commit', el?.value ?? props.initial);
+}
+
+function onOutsidePointerDown(e: PointerEvent) {
+  if (finished) return;
+  const target = e.target as Node | null;
+  const root = inputRef.value?.$el as HTMLElement | null;
+  const el = getInputEl();
+  if (target && ((root && root.contains(target)) || (el && el.contains(target)))) return;
+  // 点击界面其他位置：立即提交，不等失焦
+  commit();
+}
 
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Enter') {
     e.preventDefault();
-    finished = true;
-    emit('commit', (e.target as HTMLInputElement).value);
+    commit();
   } else if (e.key === 'Escape') {
     e.preventDefault();
     finished = true;
@@ -45,9 +70,7 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
-function onBlur(e: FocusEvent) {
-  if (finished) return;
-  finished = true;
-  emit('commit', (e.target as HTMLInputElement).value);
+function onBlur() {
+  commit();
 }
 </script>

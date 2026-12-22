@@ -12,6 +12,7 @@ export const DEFAULT_SETTINGS: Settings = {
   unit1024: true,
   deleteConfirm: true,
   foldersFirst: false,
+  showTableBorders: false,
   trashAutoPurge: false,
   viewMode: 'details',
   iconSize: 'md',
@@ -38,6 +39,11 @@ export const DEFAULT_SETTINGS: Settings = {
   paneRatio: 0.5,
   secondaryPath: '',
   pinnedPaths: [],
+  quickAccessHidden: [],
+  sidebarShowQuickAccess: true,
+  sidebarShowLocations: true,
+  sidebarShowTree: true,
+  sidebarShowDisks: true,
   sortByDir: {},
 };
 
@@ -92,6 +98,7 @@ export const useSettingsStore = defineStore('settings', () => {
               ? raw.previewWidth
               : DEFAULT_SETTINGS.previewWidth,
           foldersFirst: raw.foldersFirst === true,
+          showTableBorders: raw.showTableBorders === true,
           trashAutoPurge: raw.trashAutoPurge === true,
           transferAutoClose: raw.transferAutoClose !== false,
           transferAutoCloseDelay:
@@ -123,6 +130,13 @@ export const useSettingsStore = defineStore('settings', () => {
               : 0.5,
           secondaryPath: typeof raw.secondaryPath === 'string' ? raw.secondaryPath : '',
           pinnedPaths: Array.isArray(raw.pinnedPaths) ? raw.pinnedPaths : [],
+          quickAccessHidden: Array.isArray(raw.quickAccessHidden)
+            ? raw.quickAccessHidden.filter((k): k is string => typeof k === 'string')
+            : [],
+          sidebarShowQuickAccess: raw.sidebarShowQuickAccess !== false,
+          sidebarShowLocations: raw.sidebarShowLocations !== false,
+          sidebarShowTree: raw.sidebarShowTree !== false,
+          sidebarShowDisks: raw.sidebarShowDisks !== false,
           sortByDir: raw.sortByDir || {},
         };
         Object.assign(settings, merged);

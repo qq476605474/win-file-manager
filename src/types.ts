@@ -193,6 +193,7 @@ export interface Settings {
   unit1024: boolean;
   deleteConfirm: boolean;
   foldersFirst: boolean;
+  showTableBorders: boolean;
   trashAutoPurge: boolean;
   viewMode: ViewMode;
   iconSize: IconSize;
@@ -219,6 +220,11 @@ export interface Settings {
   paneRatio: number;
   secondaryPath: string;
   pinnedPaths: string[];
+  quickAccessHidden: string[];
+  sidebarShowQuickAccess: boolean;
+  sidebarShowLocations: boolean;
+  sidebarShowTree: boolean;
+  sidebarShowDisks: boolean;
   sortByDir: Record<string, { key: SortKey; order: SortOrder }>;
 }
 

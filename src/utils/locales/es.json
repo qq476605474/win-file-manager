@@ -537,7 +537,10 @@
     "后缀与大小筛选仅对文件生效": "Los filtros de extensión y tamaño solo se aplican a archivos",
     "文件夹优先": "Carpetas primero",
     "文件夹始终排在文件前面": "Mantener siempre las carpetas antes que los archivos",
-    "在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」打开本应用开关后，需要退出并重新打开应用才会生效（或直接点“重启应用”）。若列表里已有旧的“WinFile”条目，请先移除再重新添加 /Applications/WinFile.app。": "Active esta aplicación en Configuración del sistema → Privacidad y seguridad → Acceso total al disco y luego cierre y vuelva a abrir la aplicación (o haga clic en «Reiniciar aplicación»). Si ya existe una entrada antigua «Administrador de archivos», elimínela y vuelva a añadir /Applications/WinFile.app."
+    "在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」打开本应用开关后，需要退出并重新打开应用才会生效（或直接点“重启应用”）。若列表里已有旧的“WinFile”条目，请先移除再重新添加 /Applications/WinFile.app。": "Active esta aplicación en Configuración del sistema → Privacidad y seguridad → Acceso total al disco y luego cierre y vuelva a abrir la aplicación (o haga clic en «Reiniciar aplicación»). Si ya existe una entrada antigua «Administrador de archivos», elimínela y vuelva a añadir /Applications/WinFile.app.",
+    "表格边框": "Bordes de tabla",
+    "详细信息视图中显示表格边框线": "Mostrar líneas de tabla en la vista de detalles",
+    "侧边栏": "Barra lateral"
   },
   "patterns": {
     " · $1/$2 items": " · $1/$2 elementos",

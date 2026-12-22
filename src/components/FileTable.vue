@@ -2,6 +2,7 @@
   <div
     ref="wrapRef"
     class="file-table-wrap"
+    :class="{ 'no-table-borders': !settings.showTableBorders }"
     @mousedown="onWrapMouseDown"
     @contextmenu.prevent="onWrapContextMenu"
   >
@@ -36,7 +37,11 @@
           :single-line="true"
           size="small"
           :on-unstable-column-resize="onColResize"
-        />
+        >
+          <template #empty>
+            <span />
+          </template>
+        </n-data-table>
       </div>
     </template>
     <template v-else>

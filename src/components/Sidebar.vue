@@ -5,18 +5,20 @@
     :style="{ width: settingsStore.settings.sidebarWidth + 'px' }"
   >
     <div class="sidebar-inner">
-      <div class="side-section-title">快速访问</div>
-      <n-menu
-        :options="quickOptions"
-        :value="activePlaceKey"
-        :render-label="renderQuickLabel"
-        :indent="14"
-        :root-indent="12"
-        :default-expanded-keys="[]"
-        @update:value="onNav"
-      />
+      <template v-if="settingsStore.settings.sidebarShowQuickAccess">
+        <div class="side-section-title">快速访问</div>
+        <n-menu
+          :options="quickOptions"
+          :value="activePlaceKey"
+          :render-label="renderQuickLabel"
+          :indent="14"
+          :root-indent="12"
+          :default-expanded-keys="[]"
+          @update:value="onNav"
+        />
+      </template>
 
-      <template v-if="cloudPlaces.length">
+      <template v-if="settingsStore.settings.sidebarShowLocations && cloudPlaces.length">
         <div class="side-section-title">位置</div>
         <div class="cloud-list">
           <div
@@ -76,22 +78,25 @@
         </div>
       </template>
 
-      <div class="side-section-title">目录树</div>
-      <div class="tree-wrap">
-        <n-tree
-          block-line
-          :data="treeData"
-          :on-load="onLoadTree"
-          :selected-keys="selectedTreeKeys"
-          :default-expanded-keys="['/']"
-          :render-label="renderTreeLabel as any"
-          :cancelable="false"
-          @update:selected-keys="onTreeSelect"
-        />
-      </div>
+      <template v-if="settingsStore.settings.sidebarShowTree">
+        <div class="side-section-title">目录树</div>
+        <div class="tree-wrap">
+          <n-tree
+            block-line
+            :data="treeData"
+            :on-load="onLoadTree"
+            :selected-keys="selectedTreeKeys"
+            :default-expanded-keys="['/']"
+            :render-label="renderTreeLabel as any"
+            :cancelable="false"
+            @update:selected-keys="onTreeSelect"
+          />
+        </div>
+      </template>
 
-      <div class="side-section-title">磁盘</div>
-      <div class="volume-list">
+      <template v-if="settingsStore.settings.sidebarShowDisks">
+        <div class="side-section-title">磁盘</div>
+        <div class="volume-list">
         <div
           v-for="v in fs.sidebar.volumes"
           :key="v.path"
@@ -125,8 +130,9 @@
             {{ formatSize(v.total, settingsStore.settings.unit1024) }}
           </div>
         </div>
-        <div v-if="!fs.sidebar.volumes.length" class="side-empty">无磁盘信息</div>
-      </div>
+          <div v-if="!fs.sidebar.volumes.length" class="side-empty">无磁盘信息</div>
+        </div>
+      </template>
     </div>
     <div class="sidebar-resizer" title="拖动调整宽度" @mousedown.prevent="startResize"></div>
   </div>
@@ -150,6 +156,7 @@ import { useUiStore } from '../stores/ui';
 import { icon, iconComponent } from '../icons';
 import { formatSize, iconKey } from '../utils/format';
 import { basename, TRASH_PATH } from '../utils/path';
+import { isDefaultQuickAccessPlace, placeKey } from '../utils/place';
 import { naturalCompare } from '../utils/sort';
 
 const fs = useActiveFs();
@@ -172,7 +179,10 @@ function dropPathFor(path: string): string | undefined {
 
 const quickOptions = computed<MenuOption[]>(() => {
   const pinned = settingsStore.settings.pinnedPaths;
-  const places = fs.sidebar.places.filter((pl) => !isCloudPlace(pl));
+  const hidden = new Set(settingsStore.settings.quickAccessHidden || []);
+  const places = fs.sidebar.places.filter(
+    (pl) => isDefaultQuickAccessPlace(pl) && !hidden.has(placeKey(pl))
+  );
   const items: { name: string; path: string }[] = [
     // 系统常用位置放在上方，用户自定义固定的放在下方
     ...places.map((pl) => ({ name: pl.name, path: pl.path })),

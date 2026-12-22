@@ -746,6 +746,17 @@ body {
   --n-merged-th-color: var(--bg-subtle);
 }
 
+/* 关闭“表格边框”设置时隐藏详细信息视图中的表格边框线 */
+.file-table-wrap.no-table-borders .n-data-table-th,
+.file-table-wrap.no-table-borders .n-data-table-td {
+  border-bottom-color: transparent !important;
+  border-right-color: transparent !important;
+}
+
+.file-table-wrap.no-table-borders .n-data-table-resize-button::after {
+  background-color: transparent !important;
+}
+
 .n-data-table .n-data-table-th {
   user-select: none;
 }
@@ -2799,4 +2810,9 @@ body.is-file-dragging {
 .pane-view.active .pane-content {
   outline: 1px solid var(--accent);
   outline-offset: -1px;
+}
+
+.quick-access-checks {
+  max-width: 500px;
+  flex-wrap: wrap;
 }

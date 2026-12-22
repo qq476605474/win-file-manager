@@ -537,7 +537,10 @@
     "后缀与大小筛选仅对文件生效": "Endungs- und Größenfilter gelten nur für Dateien",
     "文件夹优先": "Ordner zuerst",
     "文件夹始终排在文件前面": "Ordner immer vor Dateien anzeigen",
-    "在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」打开本应用开关后，需要退出并重新打开应用才会生效（或直接点“重启应用”）。若列表里已有旧的“WinFile”条目，请先移除再重新添加 /Applications/WinFile.app。": "Wenn Sie diese App unter „Systemeinstellungen → Datenschutz & Sicherheit → Vollzugriff auf Datenträger“ aktivieren, müssen Sie die App beenden und neu öffnen, damit die Änderung wirksam wird (oder direkt auf „App neu starten“ klicken). Falls ein alter Eintrag „Dateimanager“ vorhanden ist, entfernen Sie ihn und fügen Sie /Applications/WinFile.app erneut hinzu."
+    "在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」打开本应用开关后，需要退出并重新打开应用才会生效（或直接点“重启应用”）。若列表里已有旧的“WinFile”条目，请先移除再重新添加 /Applications/WinFile.app。": "Wenn Sie diese App unter „Systemeinstellungen → Datenschutz & Sicherheit → Vollzugriff auf Datenträger“ aktivieren, müssen Sie die App beenden und neu öffnen, damit die Änderung wirksam wird (oder direkt auf „App neu starten“ klicken). Falls ein alter Eintrag „Dateimanager“ vorhanden ist, entfernen Sie ihn und fügen Sie /Applications/WinFile.app erneut hinzu.",
+    "表格边框": "Tabellenrahmen",
+    "详细信息视图中显示表格边框线": "Tabellenlinien in der Detailansicht anzeigen",
+    "侧边栏": "Seitenleiste"
   },
   "patterns": {
     " · $1/$2 items": " · $1/$2 Elemente",

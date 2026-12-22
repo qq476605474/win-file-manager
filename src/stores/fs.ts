@@ -620,9 +620,10 @@ function createFsSetup(isSecondary: boolean) {
       tab.renamingPath = null;
       return;
     }
+    // 先退出编辑态，点击其他位置时后续操作不被阻塞；失败按正常保存失败提示并保留原名
+    tab.renamingPath = null;
     try {
       const newPath = await api.renamePath(oldPath, trimmed);
-      tab.renamingPath = null;
       tab.selected = tab.selected.map((p) => (p === oldPath ? newPath : p));
       if (tab.focused === oldPath) tab.focused = newPath;
       if (tab.anchor === oldPath) tab.anchor = newPath;
@@ -630,7 +631,6 @@ function createFsSetup(isSecondary: boolean) {
       await refreshHistoryStatus();
     } catch (e) {
       message.error(extractError(e));
-      tab.renamingPath = null;
     }
   }
 

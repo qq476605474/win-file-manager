@@ -868,6 +868,9 @@ Object.assign(EN, {
   '后缀与大小筛选仅对文件生效': 'Extension and size filters apply to files only',
   '文件夹优先': 'Folders first',
   '文件夹始终排在文件前面': 'Always keep folders on top of files',
+  '表格边框': 'Table borders',
+  '详细信息视图中显示表格边框线': 'Show table grid lines in Details view',
+  '侧边栏': 'Sidebar',
 });
 
 const PATTERNS: [RegExp, string][] = [
