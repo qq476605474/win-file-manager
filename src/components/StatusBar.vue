@@ -5,18 +5,20 @@
         <span>回收站：{{ fs.trashEntries.length }} 项</span>
       </template>
       <template v-else>
-        <span @mousedown.prevent>{{ fs.displayRows.length }} 个项目</span>
-        <template v-if="selectedPaths.length">
-          <span class="status-sep">|</span>
+        <span v-if="s.statusShowCount" @mousedown.prevent>{{ fs.displayRows.length }} 个项目</span>
+        <template v-if="s.statusShowSelected && selectedPaths.length">
+          <span v-if="s.statusShowCount" class="status-sep">|</span>
           <span @mousedown.prevent>已选中 {{ selectedPaths.length }} 项</span>
-          <template v-if="singleSelectedName">
+          <template v-if="s.statusShowSelectedName && singleSelectedName">
             <span class="status-sep">|</span>
             <span class="status-selected-name" :title="singleSelectedName" @mousedown.prevent>
               {{ singleSelectedName }}
             </span>
           </template>
-          <span v-if="selectedSize > 0" class="status-sep">|</span>
-          <span v-if="selectedSize > 0" @mousedown.prevent>大小 {{ formatSize(selectedSize, s.unit1024) }}</span>
+          <template v-if="s.statusShowSize && selectedSize > 0">
+            <span class="status-sep">|</span>
+            <span @mousedown.prevent>大小 {{ formatSize(selectedSize, s.unit1024) }}</span>
+          </template>
         </template>
         <template v-if="fs.activeTab?.searchActive">
           <span class="status-sep">|</span>
@@ -25,11 +27,11 @@
       </template>
     </div>
     <div class="status-right">
-      <template v-if="clipboardCutCount > 0">
+      <template v-if="s.statusShowCut && clipboardCutCount > 0">
         <span class="status-cut">剪切板中 {{ clipboardCutCount }} 项待移动</span>
-        <span class="status-sep">|</span>
+        <span v-if="s.statusShowVolume && volume" class="status-sep">|</span>
       </template>
-      <template v-if="volume">
+      <template v-if="s.statusShowVolume && volume">
         <span>
           {{ volume.name }}：可用 {{ formatSize(volume.available, s.unit1024) }} / 共
           {{ formatSize(volume.total, s.unit1024) }}

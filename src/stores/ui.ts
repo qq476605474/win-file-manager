@@ -56,6 +56,13 @@ export const useUiStore = defineStore('ui', () => {
   const aboutVisible = ref(false);
   const customShortcutsVisible = ref(false);
   const compressDialog = ref<{ visible: boolean; paths: string[] }>({ visible: false, paths: [] });
+  const shareDialog = ref<{ visible: boolean; paths: string[] }>({ visible: false, paths: [] });
+  const batchAttrsDialog = ref<{ visible: boolean; paths: string[] }>({ visible: false, paths: [] });
+  const checksumDialog = ref<{ visible: boolean; paths: string[]; baseDir: string }>({
+    visible: false,
+    paths: [],
+    baseDir: '',
+  });
   const apps = ref<AppItem[]>([]);
   const appsLoaded = ref(false);
   const addressFocusTick = ref(0);
@@ -169,6 +176,32 @@ export const useUiStore = defineStore('ui', () => {
     compressDialog.value.visible = false;
   }
 
+  function openShare(paths: string[]) {
+    if (!paths.length) return;
+    shareDialog.value = { visible: true, paths: [...paths] };
+  }
+
+  function closeShare() {
+    shareDialog.value.visible = false;
+  }
+
+  function openBatchAttrs(paths: string[]) {
+    if (!paths.length) return;
+    batchAttrsDialog.value = { visible: true, paths: [...paths] };
+  }
+
+  function closeBatchAttrs() {
+    batchAttrsDialog.value.visible = false;
+  }
+
+  function openChecksum(paths: string[], baseDir: string) {
+    checksumDialog.value = { visible: true, paths: [...paths], baseDir };
+  }
+
+  function closeChecksum() {
+    checksumDialog.value.visible = false;
+  }
+
   function triggerAddressFocus() {
     addressFocusTick.value++;
   }
@@ -246,6 +279,9 @@ export const useUiStore = defineStore('ui', () => {
     aboutVisible,
     customShortcutsVisible,
     compressDialog,
+    shareDialog,
+    batchAttrsDialog,
+    checksumDialog,
     apps,
     addressFocusTick,
     searchFocusTick,
@@ -267,6 +303,12 @@ export const useUiStore = defineStore('ui', () => {
     closeDuplicates,
     openCompress,
     closeCompress,
+    openShare,
+    closeShare,
+    openBatchAttrs,
+    closeBatchAttrs,
+    openChecksum,
+    closeChecksum,
     triggerAddressFocus,
     triggerSearchFocus,
     triggerTabList,

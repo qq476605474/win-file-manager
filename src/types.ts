@@ -186,6 +186,19 @@ export interface ColumnWidths {
   size: number;
 }
 
+import type { BatchRenameOptions } from './utils/batchRename';
+
+export interface BatchRenamePreset {
+  name: string;
+  options: BatchRenameOptions;
+}
+
+export interface SidebarGroup {
+  id: string;
+  name: string;
+  paths: string[];
+}
+
 export interface Settings {
   theme: 'light' | 'dark' | 'system';
   showHidden: boolean;
@@ -193,6 +206,7 @@ export interface Settings {
   unit1024: boolean;
   deleteConfirm: boolean;
   foldersFirst: boolean;
+  allowDragMove: boolean;
   showTableBorders: boolean;
   trashAutoPurge: boolean;
   viewMode: ViewMode;
@@ -225,6 +239,17 @@ export interface Settings {
   sidebarShowLocations: boolean;
   sidebarShowTree: boolean;
   sidebarShowDisks: boolean;
+  sidebarGroups: SidebarGroup[];
+  statusShowCount: boolean;
+  statusShowSelected: boolean;
+  statusShowSelectedName: boolean;
+  statusShowSize: boolean;
+  statusShowVolume: boolean;
+  statusShowCut: boolean;
+  animations: boolean;
+  highContrast: boolean;
+  transferSpeedLimitMb: number;
+  batchRenamePresets: BatchRenamePreset[];
   sortByDir: Record<string, { key: SortKey; order: SortOrder }>;
 }
 
@@ -237,6 +262,7 @@ export interface ConflictDialogState {
 
 export interface SavedTab {
   path: string;
+  pinned?: boolean;
 }
 
 export interface WindowState {
@@ -292,4 +318,27 @@ export interface HistoryEntry {
 export interface HistoryLogResult {
   entries: HistoryEntry[];
   status: { canUndo: boolean; canRedo: boolean };
+}
+
+export interface HexPreview {
+  size: number;
+  content: string;
+  truncated: boolean;
+}
+
+export interface OfficePreview {
+  kind: string;
+  content: string;
+  truncated: boolean;
+}
+
+export interface MetaItem {
+  label: string;
+  value: string;
+}
+
+export interface ArchiveEntryPreview {
+  kind: string;
+  content: string | null;
+  dataUrl: string | null;
 }

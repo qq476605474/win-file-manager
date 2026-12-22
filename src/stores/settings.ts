@@ -12,6 +12,7 @@ export const DEFAULT_SETTINGS: Settings = {
   unit1024: true,
   deleteConfirm: true,
   foldersFirst: false,
+  allowDragMove: false,
   showTableBorders: false,
   trashAutoPurge: false,
   viewMode: 'details',
@@ -44,6 +45,17 @@ export const DEFAULT_SETTINGS: Settings = {
   sidebarShowLocations: true,
   sidebarShowTree: true,
   sidebarShowDisks: true,
+  sidebarGroups: [],
+  statusShowCount: true,
+  statusShowSelected: true,
+  statusShowSelectedName: true,
+  statusShowSize: true,
+  statusShowVolume: true,
+  statusShowCut: true,
+  animations: true,
+  highContrast: false,
+  transferSpeedLimitMb: 0,
+  batchRenamePresets: [],
   sortByDir: {},
 };
 
@@ -98,6 +110,7 @@ export const useSettingsStore = defineStore('settings', () => {
               ? raw.previewWidth
               : DEFAULT_SETTINGS.previewWidth,
           foldersFirst: raw.foldersFirst === true,
+          allowDragMove: raw.allowDragMove === true,
           showTableBorders: raw.showTableBorders === true,
           trashAutoPurge: raw.trashAutoPurge === true,
           transferAutoClose: raw.transferAutoClose !== false,
@@ -137,6 +150,38 @@ export const useSettingsStore = defineStore('settings', () => {
           sidebarShowLocations: raw.sidebarShowLocations !== false,
           sidebarShowTree: raw.sidebarShowTree !== false,
           sidebarShowDisks: raw.sidebarShowDisks !== false,
+          sidebarGroups: Array.isArray(raw.sidebarGroups)
+            ? raw.sidebarGroups
+                .filter(
+                  (g): g is { id: string; name: string; paths: string[] } =>
+                    !!g && typeof g === 'object' && typeof g.name === 'string'
+                )
+                .map((g) => ({
+                  id: typeof g.id === 'string' && g.id ? g.id : `grp-${Math.random().toString(36).slice(2)}`,
+                  name: g.name,
+                  paths: Array.isArray(g.paths)
+                    ? g.paths.filter((p): p is string => typeof p === 'string')
+                    : [],
+                }))
+            : [],
+          statusShowCount: raw.statusShowCount !== false,
+          statusShowSelected: raw.statusShowSelected !== false,
+          statusShowSelectedName: raw.statusShowSelectedName !== false,
+          statusShowSize: raw.statusShowSize !== false,
+          statusShowVolume: raw.statusShowVolume !== false,
+          statusShowCut: raw.statusShowCut !== false,
+          animations: raw.animations !== false,
+          highContrast: raw.highContrast === true,
+          transferSpeedLimitMb:
+            typeof raw.transferSpeedLimitMb === 'number' && raw.transferSpeedLimitMb >= 0
+              ? raw.transferSpeedLimitMb
+              : 0,
+          batchRenamePresets: Array.isArray(raw.batchRenamePresets)
+            ? raw.batchRenamePresets.filter(
+                (p): p is { name: string; options: any } =>
+                  !!p && typeof p === 'object' && typeof p.name === 'string' && !!p.options
+              )
+            : [],
           sortByDir: raw.sortByDir || {},
         };
         Object.assign(settings, merged);

@@ -23,6 +23,7 @@
         quaternary
         size="small"
         :disabled="!fs.canGoUp"
+        :data-drop-path="upDropPath"
         title="上一级 (Alt+↑)"
         @click="fs.up()"
       >
@@ -145,6 +146,11 @@ const searchValue = ref('');
 let suggestTimer: ReturnType<typeof setTimeout> | undefined;
 
 const crumbs = computed<Crumb[]>(() => fs.activeTab?.breadcrumb ?? []);
+const upDropPath = computed(() => {
+  const p = fs.activeTab?.path || '';
+  if (!p || p === '/' || p.endsWith('://')) return undefined;
+  return parentPath(p);
+});
 
 watch(
   crumbs,

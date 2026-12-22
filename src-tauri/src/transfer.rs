@@ -18,6 +18,8 @@ pub struct TransferRequest {
     pub dest: String,
     #[serde(default)]
     pub decisions: HashMap<String, String>,
+    #[serde(default)]
+    pub speed_limit_mb: u64,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -120,6 +122,7 @@ struct Ctx {
     errors: Vec<String>,
     created: Vec<(String, String)>,
     moved: Vec<(String, String)>,
+    speed_limit_bps: u64,
 }
 
 impl Ctx {
@@ -186,6 +189,13 @@ fn copy_file_chunked(ctx: &mut Ctx, src: &Path, target: &Path) -> Result<(), App
         }
         writer.write_all(&buf[..n]).map_err(AppError::from)?;
         ctx.bytes_done += n as u64;
+        if ctx.speed_limit_bps > 0 {
+            let expected = Duration::from_secs_f64(ctx.bytes_done as f64 / ctx.speed_limit_bps as f64);
+            let elapsed = ctx.started.elapsed();
+            if expected > elapsed {
+                std::thread::sleep((expected - elapsed).min(Duration::from_millis(200)));
+            }
+        }
         ctx.maybe_emit("running");
     }
     let _ = writer.flush();
@@ -378,6 +388,7 @@ pub fn start_transfer(
             errors: Vec::new(),
             created: Vec::new(),
             moved: Vec::new(),
+            speed_limit_bps: req.speed_limit_mb.saturating_mul(1024 * 1024),
         };
 
         for (i, src_str) in sources.iter().enumerate() {

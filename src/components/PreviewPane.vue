@@ -76,6 +76,41 @@
             <div v-if="textTruncated" class="preview-note">文件较大，仅显示前一部分内容</div>
           </template>
 
+          <template v-else-if="kind === 'office'">
+            <div v-if="officeLoading" class="preview-status"><n-spin size="small" /> 正在读取文档…</div>
+            <div v-else-if="officeError" class="preview-status">{{ officeError }}</div>
+            <pre v-else class="preview-text preview-office">{{ officeContent }}</pre>
+            <div v-if="officeTruncated" class="preview-note">文档较大，仅显示前一部分内容</div>
+          </template>
+
+          <template v-else-if="kind === 'font'">
+            <div v-if="fontLoading" class="preview-status"><n-spin size="small" /> 正在加载字体…</div>
+            <div v-else class="preview-font-wrap">
+              <div class="preview-font-sample" :style="{ fontFamily: fontFamily }">
+                Aa Bb Cc
+              </div>
+              <div class="preview-font-sample" :style="{ fontFamily: fontFamily }">
+                WinFile 文件管理器 0123456789
+              </div>
+              <div class="preview-font-sample small" :style="{ fontFamily: fontFamily }">
+                The quick brown fox jumps over the lazy dog.
+              </div>
+              <div class="preview-font-name">{{ row.name }}</div>
+            </div>
+          </template>
+
+          <template v-else-if="kind === 'hex'">
+            <div v-if="hexLoading" class="preview-status"><n-spin size="small" /> 加载中…</div>
+            <div v-else-if="hexError" class="preview-status">{{ hexError }}</div>
+            <pre v-else class="preview-text preview-hex">{{ hexContent }}</pre>
+            <div v-if="hexTruncated" class="preview-note">
+              仅显示前 32 KB 的十六进制内容
+            </div>
+            <div class="preview-hex-action">
+              <n-button size="small" @click="fs.quickLook(row.path)">快速预览 (空格)</n-button>
+            </div>
+          </template>
+
           <template v-else>
             <div class="preview-generic">
               <n-icon
@@ -88,6 +123,14 @@
               <n-button size="small" @click="fs.quickLook(row.path)">快速预览 (空格)</n-button>
             </div>
           </template>
+        </div>
+
+        <div v-if="metaItems.length" class="preview-meta-section">
+          <div class="preview-meta-title">媒体信息</div>
+          <div v-for="(m, i) in metaItems" :key="i" class="preview-meta-row">
+            <span class="preview-meta-label">{{ m.label }}</span>
+            <span class="preview-meta-value" :title="m.value">{{ m.value }}</span>
+          </div>
         </div>
       </template>
     </div>
@@ -122,6 +165,8 @@ const TEXT_EXTS = new Set([
   'gitignore', 'env', 'dockerfile', 'makefile',
 ]);
 const MARKDOWN_EXTS = new Set(['md', 'markdown', 'mdown']);
+const OFFICE_EXTS = new Set(['docx', 'xlsx', 'pptx']);
+const FONT_EXTS = new Set(['ttf', 'otf', 'ttc', 'woff', 'woff2']);
 
 const row = computed(() => {
   const t = fs.activeTab;
@@ -147,7 +192,9 @@ const kind = computed(() => {
   if (ext === 'pdf') return 'pdf';
   if (MARKDOWN_EXTS.has(ext)) return 'markdown';
   if (TEXT_EXTS.has(ext)) return 'text';
-  return 'other';
+  if (OFFICE_EXTS.has(ext)) return 'office';
+  if (FONT_EXTS.has(ext)) return 'font';
+  return 'hex';
 });
 
 const assetUrl = computed(() => {
@@ -214,7 +261,7 @@ async function loadText(path: string) {
 
 watch(
   () => [row.value?.path || '', kind.value] as const,
-  ([, k]) => {
+  ([path, k]) => {
     zoom.value = 1;
     rotate.value = 0;
     textToken++;
@@ -222,11 +269,97 @@ watch(
     textError.value = '';
     textContent.value = '';
     textTruncated.value = false;
-    if (row.value && (k === 'text' || k === 'markdown')) {
-      loadText(row.value.path);
-    }
+    officeLoading.value = false;
+    officeError.value = '';
+    officeContent.value = '';
+    officeTruncated.value = false;
+    hexLoading.value = false;
+    hexError.value = '';
+    hexContent.value = '';
+    hexTruncated.value = false;
+    metaItems.value = [];
+    if (!row.value || !path) return;
+    if (k === 'text' || k === 'markdown') loadText(path);
+    else if (k === 'office') loadOffice(path);
+    else if (k === 'hex') loadHex(path);
+    else if (k === 'font' && assetUrl.value) loadFont(assetUrl.value);
+    loadMeta(path, k);
   }
 );
+
+// Office 文档预览
+const officeContent = ref('');
+const officeLoading = ref(false);
+const officeError = ref('');
+const officeTruncated = ref(false);
+
+async function loadOffice(path: string) {
+  officeLoading.value = true;
+  officeError.value = '';
+  officeContent.value = '';
+  officeTruncated.value = false;
+  try {
+    const res = await api.readOfficePreview(path);
+    officeContent.value = res.content || '（文档内容为空）';
+    officeTruncated.value = res.truncated;
+  } catch (e) {
+    officeError.value = extractError(e);
+  } finally {
+    officeLoading.value = false;
+  }
+}
+
+// 十六进制预览
+const hexContent = ref('');
+const hexLoading = ref(false);
+const hexError = ref('');
+const hexTruncated = ref(false);
+
+async function loadHex(path: string) {
+  hexLoading.value = true;
+  hexError.value = '';
+  hexContent.value = '';
+  hexTruncated.value = false;
+  try {
+    const res = await api.readHexPreview(path, 32 * 1024);
+    hexContent.value = res.content || '（文件为空）';
+    hexTruncated.value = res.truncated;
+  } catch (e) {
+    hexError.value = extractError(e);
+  } finally {
+    hexLoading.value = false;
+  }
+}
+
+// 字体预览
+const fontFamily = 'FMPreviewFont';
+const fontLoading = ref(false);
+
+async function loadFont(url: string) {
+  fontLoading.value = true;
+  try {
+    const face = new FontFace(fontFamily, `url("${url}")`);
+    const loaded = await face.load();
+    document.fonts.add(loaded);
+  } catch {
+    // 字体加载失败时仍展示默认字体的示例文本
+  } finally {
+    fontLoading.value = false;
+  }
+}
+
+// 媒体元数据
+const metaItems = ref<{ label: string; value: string }[]>([]);
+
+async function loadMeta(path: string, k: string) {
+  metaItems.value = [];
+  if (!['image', 'video', 'audio', 'pdf'].includes(k)) return;
+  try {
+    metaItems.value = await api.mediaMetadata(path);
+  } catch {
+    metaItems.value = [];
+  }
+}
 
 function startResize(e: MouseEvent) {
   const startX = e.clientX;

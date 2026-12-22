@@ -20,6 +20,17 @@
       <n-button size="tiny" @click="fs.refresh()">重试</n-button>
     </div>
 
+    <div
+      v-if="drag && dragUpPath"
+      class="drag-up-zone"
+      :class="{ 'drop-hover': dropTarget === dragUpPath }"
+      :data-drop-path="dragUpPath"
+      :title="dragUpPath"
+    >
+      <n-icon :size="14" :component="iconComponent('up')" />
+      <span>移动到上一级：{{ dragUpName }}</span>
+    </div>
+
     <template v-if="!isIconsView">
       <div ref="hostRef" class="table-host">
         <n-data-table
@@ -111,6 +122,13 @@
       />
     </div>
 
+    <!-- 缩略图悬浮预览 -->
+    <div v-if="hoverPreview" class="thumb-hover-card" :style="thumbHoverStyle">
+      <img v-if="thumbHoverUrl" :src="thumbHoverUrl" class="thumb-hover-img" alt="" draggable="false" />
+      <div v-else class="thumb-hover-loading"><n-spin size="small" /></div>
+      <div class="thumb-hover-name">{{ hoverPreview.row.name }}</div>
+    </div>
+
     <!-- 框选矩形 -->
     <div v-if="marquee" class="marquee-box" :style="marqueeStyle" />
 
@@ -121,7 +139,10 @@
       :style="{ left: drag.x + 14 + 'px', top: drag.y + 14 + 'px' }"
     >
       <n-icon :size="15" :component="iconComponent(drag.copy ? 'copy' : 'open')" />
-      <span>{{ drag.label }}</span>
+      <span>
+        {{ drag.label }}
+        <template v-if="dropTarget"> → {{ targetDisplayName }}</template>
+      </span>
     </div>
   </div>
 </template>
@@ -154,7 +175,8 @@ import { useSettingsStore } from '../stores/settings';
 import { useUiStore } from '../stores/ui';
 import { icon, iconComponent } from '../icons';
 import { fitColumnWidths, MIN_COLUMN_WIDTHS } from '../utils/columns';
-import { api, pickDirectory } from '../services/api';
+import { api, extractError, pickDirectory } from '../services/api';
+import { message } from '../services/feedback';
 import {
   basename,
   displayName,
@@ -165,6 +187,7 @@ import {
 import { formatDate, formatSize, iconKey, isArchiveName, isThumbnailable, typeLabel } from '../utils/format';
 import { getThumbnail } from '../services/thumbnails';
 import RenameInput from './RenameInput.vue';
+import { promptGroupName } from '../utils/groupDialog';
 
 const fs = usePaneFs();
 const settingsStore = useSettingsStore();
@@ -221,6 +244,7 @@ watch(containerWidth, async () => {
 onBeforeUnmount(() => {
   ro?.disconnect();
   clearHover();
+  hideHoverPreview();
 });
 
 watch(
@@ -257,6 +281,42 @@ const iconCellStyle = computed<CSSProperties>(() => ({
 function iconThumb(row: RowItem): string | null {
   if (!isThumbnailable(row)) return null;
   return getThumbnail(row.path, Math.max(64, iconPx.value));
+}
+
+// ---- 缩略图悬浮预览 ----
+const hoverPreview = ref<{ row: RowItem; x: number; y: number } | null>(null);
+let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+const thumbHoverUrl = computed(() =>
+  hoverPreview.value ? getThumbnail(hoverPreview.value.row.path, 512) : null
+);
+const thumbHoverStyle = computed<CSSProperties>(() => {
+  const hp = hoverPreview.value;
+  if (!hp) return {};
+  const cardW = 380;
+  const cardH = 310;
+  const winW = typeof window !== 'undefined' ? window.innerWidth : 1200;
+  const winH = typeof window !== 'undefined' ? window.innerHeight : 800;
+  let left = hp.x + 16;
+  let top = hp.y + 16;
+  if (left + cardW > winW - 8) left = Math.max(8, hp.x - cardW - 16);
+  if (top + cardH > winH - 8) top = Math.max(8, hp.y - cardH - 16);
+  return { left: `${left}px`, top: `${top}px` };
+});
+
+function showHoverPreview(row: RowItem, e: MouseEvent) {
+  if (isIconsView.value || !isThumbnailable(row)) return;
+  if (hoverTimer) clearTimeout(hoverTimer);
+  const x = e.clientX;
+  const y = e.clientY;
+  hoverTimer = setTimeout(() => {
+    hoverPreview.value = { row, x, y };
+  }, 350);
+}
+
+function hideHoverPreview() {
+  if (hoverTimer) clearTimeout(hoverTimer);
+  hoverTimer = undefined;
+  hoverPreview.value = null;
 }
 
 // ---- 表格列 ----
@@ -306,6 +366,8 @@ function renderName(row: RowItem) {
           src: thumb,
           alt: '',
           draggable: false,
+          onMouseenter: (e: MouseEvent) => showHoverPreview(row, e),
+          onMouseleave: () => hideHoverPreview(),
         })
       : h(NIcon, { size: 18, component: iconComponent(ik), class: 'file-ico ico-' + ik }),
     h(
@@ -460,6 +522,7 @@ const rowProps = (row: RowItem, index: number) =>
   ({
     'data-path': row.path,
     'data-row-is-dir': row.isDir ? 'true' : 'false',
+    'data-archive-path': !row.isDir && isArchiveName(row.name) ? row.path : undefined,
     onMousedown: (e: MouseEvent) => onRowMouseDown(e, row, index),
     onDblclick: (e: MouseEvent) => {
       e.preventDefault();
@@ -592,8 +655,30 @@ interface DragState {
   label: string;
 }
 const drag = ref<DragState | null>(null);
+const altKeyLabel =
+  typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent)
+    ? 'Option'
+    : 'Alt';
 const dropTarget = ref<string | null>(null);
+const dragUpPath = computed(() => {
+  const p = tab.value?.path || '';
+  if (!p || p === '/' || p.endsWith('://')) return null;
+  return parentPath(p);
+});
+const dragUpName = computed(() =>
+  dragUpPath.value ? basename(dragUpPath.value) || dragUpPath.value : ''
+);
+const targetDisplayName = computed(() => {
+  const p = dropTarget.value;
+  if (!p) return '';
+  if (p.endsWith('://')) return p === TRASH_PATH ? '回收站' : '共享';
+  return basename(p) || p;
+});
 let hoveredEl: HTMLElement | null = null;
+let archiveDropTarget: string | null = null;
+let springTimer: ReturnType<typeof setTimeout> | undefined;
+let springPath: string | null = null;
+let springEntered = false;
 
 function clearHover() {
   if (hoveredEl) {
@@ -602,18 +687,40 @@ function clearHover() {
   }
 }
 
-function findDropTarget(x: number, y: number): { path: string | null; el: HTMLElement | null } {
+function findDropTarget(
+  x: number,
+  y: number
+): { path: string | null; el: HTMLElement | null; archivePath?: string } {
   const el = document.elementFromPoint(x, y) as HTMLElement | null;
   if (!el) return { path: null, el: null };
-  const dropEl = el.closest('[data-drop-path]') as HTMLElement | null;
-  if (dropEl?.dataset.dropPath) {
-    return { path: dropEl.dataset.dropPath, el: dropEl };
+  // 行/压缩包优先于容器上的 data-drop-path（PaneView 根节点也带当前目录）
+  const archiveEl = el.closest('[data-archive-path]') as HTMLElement | null;
+  if (archiveEl?.dataset.archivePath) {
+    return { path: null, el: archiveEl, archivePath: archiveEl.dataset.archivePath };
   }
   const rowEl = el.closest('[data-row-is-dir="true"]') as HTMLElement | null;
   if (rowEl?.dataset.path) {
     return { path: rowEl.dataset.path, el: rowEl };
   }
+  const dropEl = el.closest('[data-drop-path]') as HTMLElement | null;
+  if (dropEl?.dataset.dropPath) {
+    return { path: dropEl.dataset.dropPath, el: dropEl };
+  }
   return { path: null, el: null };
+}
+
+function autoScrollDuringDrag(x: number, y: number) {
+  const wrap = wrapRef.value;
+  if (!wrap) return;
+  const rect = wrap.getBoundingClientRect();
+  if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return;
+  const container = wrap.querySelector<HTMLElement>(
+    '.n-scrollbar-container, .icons-view'
+  );
+  if (!container) return;
+  const edge = 42;
+  if (y < rect.top + edge) container.scrollTop = Math.max(0, container.scrollTop - 18);
+  else if (y > rect.bottom - edge) container.scrollTop += 18;
 }
 
 function startDragTracking(e: MouseEvent, row: RowItem) {
@@ -622,8 +729,28 @@ function startDragTracking(e: MouseEvent, row: RowItem) {
   const paths = fs.selectedPaths.includes(row.path)
     ? [...fs.selectedPaths]
     : [row.path];
+  if (settingsStore.settings.allowDragMove !== true) {
+    // 拖拽移动关闭时禁用应用内文件拖拽，避免误移动
+    let warned = false;
+    const onMoveBlocked = (ev: MouseEvent) => {
+      if (warned) return;
+      if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 8) return;
+      warned = true;
+      window.removeEventListener('mousemove', onMoveBlocked);
+      window.removeEventListener('mouseup', onUpBlocked);
+      message.info('拖拽移动已关闭，可在“设置 → 文件与显示”中开启');
+    };
+    const onUpBlocked = () => {
+      window.removeEventListener('mousemove', onMoveBlocked);
+      window.removeEventListener('mouseup', onUpBlocked);
+    };
+    window.addEventListener('mousemove', onMoveBlocked);
+    window.addEventListener('mouseup', onUpBlocked);
+    return;
+  }
   let active = false;
   let nativeStarted = false;
+  let dragCopy = false;
 
   const detach = () => {
     window.removeEventListener('mousemove', onMove);
@@ -632,6 +759,10 @@ function startDragTracking(e: MouseEvent, row: RowItem) {
     document.body.classList.remove('is-file-dragging');
     drag.value = null;
     dropTarget.value = null;
+    archiveDropTarget = null;
+    if (springTimer) clearTimeout(springTimer);
+    springTimer = undefined;
+    springPath = null;
     clearHover();
   };
 
@@ -666,18 +797,26 @@ function startDragTracking(e: MouseEvent, row: RowItem) {
       startNativeDrag();
       return;
     }
-    const copy = false;
+    const copy = ev.altKey;
+    dragCopy = copy;
     drag.value = {
       paths,
       x: ev.clientX,
       y: ev.clientY,
       copy,
-      label: `${copy ? '复制' : '移动'} ${paths.length} 项`,
+      label: copy
+        ? `复制 ${paths.length} 项`
+        : `移动 ${paths.length} 项（按住 ${altKeyLabel} 复制）`,
     };
-    const { path, el } = findDropTarget(ev.clientX, ev.clientY);
+    autoScrollDuringDrag(ev.clientX, ev.clientY);
+    const { path, el, archivePath } = findDropTarget(ev.clientX, ev.clientY);
+    archiveDropTarget = archivePath || null;
     if (path && paths.includes(path)) {
       clearHover();
       dropTarget.value = null;
+      if (springTimer) clearTimeout(springTimer);
+      springTimer = undefined;
+      springPath = null;
       return;
     }
     if (hoveredEl !== el) {
@@ -686,9 +825,32 @@ function startDragTracking(e: MouseEvent, row: RowItem) {
       hoveredEl?.classList.add('drop-hover');
     }
     dropTarget.value = path;
+    // 悬停文件夹自动展开（spring-loaded folder）
+    if (path && !archivePath) {
+      if (springPath !== path) {
+        if (springTimer) clearTimeout(springTimer);
+        springPath = path;
+        springTimer = setTimeout(() => {
+          const targetPath = springPath;
+          springTimer = undefined;
+          springPath = null;
+          if (targetPath && targetPath !== fs.activeTab?.path) {
+            springEntered = true;
+            void fs.navigate(targetPath).then(() => {
+              clearHover();
+              dropTarget.value = null;
+            });
+          }
+        }, 900);
+      }
+    } else if (springTimer) {
+      clearTimeout(springTimer);
+      springTimer = undefined;
+      springPath = null;
+    }
   };
 
-  const onUp = () => {
+  const onUp = async () => {
     window.removeEventListener('mousemove', onMove);
     window.removeEventListener('mouseup', onUp);
     document.removeEventListener('mouseleave', onLeave);
@@ -696,11 +858,30 @@ function startDragTracking(e: MouseEvent, row: RowItem) {
     if (nativeStarted) return;
     if (active) {
       const target = dropTarget.value;
-      const copy = false;
+      const archive = archiveDropTarget;
+      const entered = springEntered;
+      const copy = dragCopy;
       drag.value = null;
       dropTarget.value = null;
+      archiveDropTarget = null;
+      springEntered = false;
+      if (springTimer) clearTimeout(springTimer);
+      springTimer = undefined;
+      springPath = null;
       clearHover();
-      if (target) fs.transferPathsTo(target, paths, copy);
+      if (archive) {
+        try {
+          await api.archiveAddFiles(archive, paths);
+          message.success(`已添加 ${paths.length} 个项目到压缩包`);
+          await fs.refresh();
+        } catch (e) {
+          message.error(extractError(e));
+        }
+      } else if (target) {
+        await fs.transferPathsTo(target, paths, copy);
+      } else if (entered && fs.activeTab?.path) {
+        await fs.transferPathsTo(fs.activeTab.path, paths, copy);
+      }
     }
   };
 
@@ -742,6 +923,116 @@ function applyViewMenuKey(key: string) {
   }
 }
 
+let rightDragCleanup: (() => void) | null = null;
+
+function armRightDragMenu(e: MouseEvent, row: RowItem) {
+  rightDragCleanup?.();
+  const startX = e.clientX;
+  const startY = e.clientY;
+  let active = false;
+  let paths: string[] = [];
+  let targetPath: string | null = null;
+  let archivePath: string | null = null;
+
+  const cleanup = () => {
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', onUp);
+    document.body.classList.remove('is-file-dragging');
+    if (rightDragCleanup === cleanup) rightDragCleanup = null;
+  };
+  const finishVisual = () => {
+    drag.value = null;
+    dropTarget.value = null;
+    clearHover();
+  };
+  const onMove = (ev: MouseEvent) => {
+    if (!active) {
+      if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 10) return;
+      if (!(ev.buttons & 2)) {
+        cleanup();
+        return;
+      }
+      active = true;
+      ui.closeContextMenu();
+      paths = fs.selectedPaths.includes(row.path) ? [...fs.selectedPaths] : [row.path];
+      document.body.classList.add('is-file-dragging');
+    }
+    drag.value = {
+      paths,
+      x: ev.clientX,
+      y: ev.clientY,
+      copy: false,
+      label: `右键拖拽 ${paths.length} 项`,
+    };
+    autoScrollDuringDrag(ev.clientX, ev.clientY);
+    const hit = findDropTarget(ev.clientX, ev.clientY);
+    targetPath = hit.path;
+    archivePath = hit.archivePath || null;
+    if (hit.el && hit.el !== hoveredEl) {
+      clearHover();
+      hoveredEl = hit.el;
+      hoveredEl.classList.add('drop-hover');
+    }
+    dropTarget.value = hit.path;
+  };
+  const onUp = async (ev: MouseEvent) => {
+    const wasActive = active;
+    const destPath = targetPath;
+    const destArchive = archivePath;
+    const dragPaths = [...paths];
+    cleanup();
+    if (!wasActive) return;
+    finishVisual();
+    if (!destPath && !destArchive) return;
+    const fakeEvent = {
+      clientX: ev.clientX,
+      clientY: ev.clientY,
+      preventDefault() {},
+      stopPropagation() {},
+    } as unknown as MouseEvent;
+    if (destArchive) {
+      ui.openContextMenu(
+        fakeEvent,
+        [
+          { label: '添加到压缩包', key: 'add' },
+          { type: 'divider', key: 'd' },
+          { label: '取消', key: 'cancel' },
+        ],
+        async (key) => {
+          if (key !== 'add') return;
+          try {
+            await api.archiveAddFiles(destArchive, dragPaths);
+            message.success(`已添加 ${dragPaths.length} 个项目到压缩包`);
+            await fs.refresh();
+          } catch (err) {
+            message.error(extractError(err));
+          }
+        }
+      );
+    } else if (destPath && !dragPaths.includes(destPath)) {
+      const moveOptions = settingsStore.settings.allowDragMove
+        ? [{ label: '移动到此处', key: 'move' }]
+        : [];
+      ui.openContextMenu(
+        fakeEvent,
+        [
+          { label: '复制到此处', key: 'copy' },
+          ...moveOptions,
+          { type: 'divider', key: 'd' },
+          { label: '取消', key: 'cancel' },
+        ],
+        async (key) => {
+          if (key === 'copy') await fs.transferPathsTo(destPath, dragPaths, true);
+          else if (key === 'move') await fs.transferPathsTo(destPath, dragPaths, false);
+        }
+      );
+    }
+  };
+  rightDragCleanup = cleanup;
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+}
+
 async function onRowContextMenu(e: MouseEvent, row: RowItem) {
   const t = tab.value;
   if (!t || t.path === TRASH_PATH) return;
@@ -779,6 +1070,7 @@ async function onRowContextMenu(e: MouseEvent, row: RowItem) {
         { label: 'Markdown 链接', key: 'copyas:md' },
       ],
     },
+    { label: '共享…', key: 'share', icon: () => icon('share') },
     { label: '复制到…', key: 'copyto', icon: () => icon('folderOpen') },
     { label: '移动到…', key: 'moveto', icon: () => icon('folderOpen') },
     { label: '压缩为 ZIP', key: 'compress', icon: () => icon('archive') },
@@ -803,9 +1095,25 @@ async function onRowContextMenu(e: MouseEvent, row: RowItem) {
       icon: () => icon('pin'),
       disabled: !row.isDir,
     },
+    {
+      label: '添加到分组',
+      key: 'addgroup',
+      icon: () => icon('folder'),
+      children: [
+        ...(settingsStore.settings.sidebarGroups || []).map((g) => ({
+          label: g.name,
+          key: `addgroup:${g.id}`,
+        })),
+        ...((settingsStore.settings.sidebarGroups || []).length
+          ? [{ type: 'divider', key: 'group-divider' }]
+          : []),
+        { label: '新建分组…', key: 'addgroup:new' },
+      ],
+    },
     { type: 'divider', key: 'd2' },
     { label: '重命名', key: 'rename', icon: () => icon('rename'), disabled: !single },
     { label: '批量重命名…', key: 'batchrename', icon: () => icon('rename'), disabled: selected.length < 2 },
+    { label: '批量修改属性…', key: 'batchattrs', icon: () => icon('settings'), disabled: selected.length < 2 },
     { label: '创建符号链接', key: 'symlink', icon: () => icon('link'), disabled: !single },
     { label: row.isHidden ? '取消隐藏' : '隐藏', key: 'togglehidden', icon: () => icon(row.isHidden ? 'eye' : 'eyeOff') },
     { label: row.readonly ? '取消只读' : '设为只读', key: 'togglereadonly', icon: () => icon(row.readonly ? 'lockOpen' : 'lock') },
@@ -823,6 +1131,17 @@ async function onRowContextMenu(e: MouseEvent, row: RowItem) {
     },
   ];
   ui.openContextMenu(e, options, async (key) => {
+    if (key.startsWith('addgroup:') && key !== 'addgroup:new') {
+      const id = key.slice('addgroup:'.length);
+      const group = (settingsStore.settings.sidebarGroups || []).find((g) => g.id === id);
+      if (group) {
+        for (const p of selected) {
+          if (!group.paths.includes(p)) group.paths.push(p);
+        }
+        message.success(`已添加到分组「${group.name}」`);
+      }
+      return;
+    }
     switch (key) {
       case 'open':
         fs.openPaths(selected.length ? selected : [row.path]);
@@ -875,6 +1194,12 @@ async function onRowContextMenu(e: MouseEvent, row: RowItem) {
       case 'batchrename':
         ui.openBatchRename(selected);
         break;
+      case 'batchattrs':
+        ui.openBatchAttrs(selected);
+        break;
+      case 'share':
+        ui.openShare(selected);
+        break;
       case 'togglehidden':
         await fs.setAttributes(selected, { hidden: !row.isHidden });
         break;
@@ -912,6 +1237,16 @@ async function onRowContextMenu(e: MouseEvent, row: RowItem) {
           (p) => p !== row.path
         );
         break;
+      case 'addgroup:new':
+        promptGroupName('新建分组', '', (name) => {
+          settingsStore.settings.sidebarGroups.push({
+            id: `grp-${Date.now()}`,
+            name,
+            paths: [...selected],
+          });
+          message.success(`已添加到分组「${name}」`);
+        });
+        break;
       case 'rename':
         fs.startRename(row.path);
         break;
@@ -944,6 +1279,9 @@ async function onRowContextMenu(e: MouseEvent, row: RowItem) {
         break;
     }
   });
+  if (settingsStore.settings.allowDragMove === true) {
+    armRightDragMenu(e, row);
+  }
 }
 
 async function copyText(text: string) {

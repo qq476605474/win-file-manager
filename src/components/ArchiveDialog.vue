@@ -18,7 +18,7 @@
         <n-button size="small" :disabled="loading || extracting" @click="extractTo">
           解压到…
         </n-button>
-        <template v-if="isZip && !hasEncrypted">
+        <template v-if="(isZip && !hasEncrypted) || is7z">
           <n-button size="small" :disabled="loading || extracting" @click="addFiles">
             添加文件…
           </n-button>
@@ -47,30 +47,47 @@
         </div>
       </div>
 
-      <div class="archive-table-host">
-        <div v-if="loading" class="archive-status"><n-spin size="small" /> 正在读取压缩包…</div>
-        <div v-else-if="error" class="archive-status error">
-          <n-icon :size="16" :component="iconComponent('error')" />
-          <span>{{ error }}</span>
-          <n-button v-if="needsPassword" size="tiny" type="primary" @click="openPasswordPrompt('list')">
-            输入密码
-          </n-button>
+      <div class="archive-content">
+        <div class="archive-table-host">
+          <div v-if="loading" class="archive-status"><n-spin size="small" /> 正在读取压缩包…</div>
+          <div v-else-if="error" class="archive-status error">
+            <n-icon :size="16" :component="iconComponent('error')" />
+            <span>{{ error }}</span>
+            <n-button v-if="needsPassword" size="tiny" type="primary" @click="openPasswordPrompt('list')">
+              输入密码
+            </n-button>
+          </div>
+          <n-data-table
+            v-else
+            :columns="columns"
+            :data="entries"
+            :row-key="(row: ArchiveEntry) => row.name"
+            :row-props="archiveRowProps"
+            :checked-row-keys="checkedKeys"
+            :max-height="360"
+            :virtual-scroll="entries.length > 60"
+            :min-row-height="30"
+            size="small"
+            :bordered="false"
+            :bottom-bordered="false"
+            :single-line="true"
+            @update:checked-row-keys="onCheckedChange"
+          />
         </div>
-        <n-data-table
-          v-else
-          :columns="columns"
-          :data="entries"
-          :row-key="(row: ArchiveEntry) => row.name"
-          :checked-row-keys="checkedKeys"
-          :max-height="360"
-          :virtual-scroll="entries.length > 60"
-          :min-row-height="30"
-          size="small"
-          :bordered="false"
-          :bottom-bordered="false"
-          :single-line="true"
-          @update:checked-row-keys="onCheckedChange"
-        />
+        <div v-if="entryPreview" class="archive-preview">
+          <div class="archive-preview-head">
+            <span class="archive-preview-title" :title="entryPreview.name">{{ entryPreview.name }}</span>
+          </div>
+          <div v-if="entryPreview.loading" class="archive-status"><n-spin size="small" /> 加载中…</div>
+          <div v-else-if="entryPreview.error" class="archive-status error">{{ entryPreview.error }}</div>
+          <img
+            v-else-if="entryPreview.dataUrl"
+            :src="entryPreview.dataUrl"
+            class="archive-preview-image"
+            alt=""
+          />
+          <pre v-else class="archive-preview-text">{{ entryPreview.content }}</pre>
+        </div>
       </div>
     </div>
     <template #footer>
@@ -181,8 +198,65 @@ const progressStatus = ref('');
 let unlisten: (() => void) | null = null;
 let activeTask = '';
 
+const entryPreview = ref<{
+  name: string;
+  loading: boolean;
+  error: string;
+  dataUrl: string | null;
+  content: string;
+} | null>(null);
+let previewToken = 0;
+
+function archiveRowProps(row: ArchiveEntry) {
+  return {
+    onClick: (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('.n-checkbox, .n-data-table-td--selection')) return;
+      if (row.isDir) return;
+      void loadEntryPreview(row.name);
+    },
+    style: { cursor: row.isDir ? 'default' : 'pointer' },
+  };
+}
+
+async function loadEntryPreview(name: string) {
+  const token = ++previewToken;
+  entryPreview.value = {
+    name,
+    loading: true,
+    error: '',
+    dataUrl: null,
+    content: '',
+  };
+  try {
+    const res = await api.archivePreviewEntry(
+      ui.archiveDialog.path,
+      name,
+      password.value || undefined
+    );
+    if (token !== previewToken) return;
+    entryPreview.value = {
+      name,
+      loading: false,
+      error: '',
+      dataUrl: res.dataUrl || null,
+      content: res.content || '',
+    };
+  } catch (e) {
+    if (token !== previewToken) return;
+    entryPreview.value = {
+      name,
+      loading: false,
+      error: extractError(e),
+      dataUrl: null,
+      content: '',
+    };
+  }
+}
+
 const archiveName = computed(() => basename(ui.archiveDialog.path));
 const isZip = computed(() => archiveName.value.toLowerCase().endsWith('.zip'));
+const is7z = computed(() => archiveName.value.toLowerCase().endsWith('.7z'));
 const hasEncrypted = computed(() => entries.value.some((e) => e.encrypted));
 
 function archiveStem(name: string): string {
@@ -390,9 +464,13 @@ watch(
       progressDone.value = 0;
       progressTotal.value = 0;
       progressCurrent.value = '';
+      entryPreview.value = null;
+      previewToken++;
       loadEntries();
     } else {
       passwordPrompt.show = false;
+      entryPreview.value = null;
+      previewToken++;
     }
   }
 );
@@ -473,7 +551,11 @@ async function addFiles() {
   const files = await pickFiles('选择要添加的文件');
   if (!files.length) return;
   try {
-    await api.archiveAddFiles(ui.archiveDialog.path, files);
+    await api.archiveAddFiles(
+      ui.archiveDialog.path,
+      files,
+      is7z.value ? password.value || undefined : undefined
+    );
     message.success(`已添加 ${files.length} 个文件`);
     await loadEntries();
     await fs.refresh();
@@ -492,7 +574,11 @@ function removeSelected() {
     negativeText: '取消',
     onPositiveClick: async () => {
       try {
-        await api.archiveRemoveEntries(ui.archiveDialog.path, names);
+        await api.archiveRemoveEntries(
+          ui.archiveDialog.path,
+          names,
+          is7z.value ? password.value || undefined : undefined
+        );
         message.success(`已删除 ${names.length} 个条目`);
         await loadEntries();
         await fs.refresh();

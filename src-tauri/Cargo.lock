@@ -1115,9 +1115,10 @@ dependencies = [
 
 [[package]]
 name = "file-manager"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
+ "block2",
  "dirs 5.0.1",
  "filetime",
  "flate2",

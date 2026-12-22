@@ -429,6 +429,9 @@ function onSortSelect(key: string) {
 const toolsOptions = computed(() => [
   { label: '查找重复文件…', key: 'duplicates' },
   { label: '批量重命名…', key: 'batchrename', disabled: fs.selectedPaths.length < 2 },
+  { label: '批量修改属性…', key: 'batchattrs', disabled: fs.selectedPaths.length === 0 },
+  { label: '校验清单…', key: 'checksum' },
+  { label: '共享…', key: 'share', disabled: fs.selectedPaths.length === 0 },
   { label: '压缩为 ZIP', key: 'compress', disabled: fs.selectedPaths.length === 0 },
   { label: '压缩为…（7Z / 加密 / 分卷）', key: 'compress_adv', disabled: fs.selectedPaths.length === 0 },
   { type: 'divider', key: 'td1' },
@@ -449,6 +452,16 @@ function toggleDualPane() {
 function onToolsSelect(key: string) {
   if (key === 'duplicates') ui.openDuplicates(fs.activeTab?.path || fs.home);
   else if (key === 'batchrename') ui.openBatchRename(fs.selectedPaths);
+  else if (key === 'batchattrs') ui.openBatchAttrs(fs.selectedPaths);
+  else if (key === 'checksum') {
+    const baseDir = fs.activeTab?.path || fs.home;
+    const selected = fs.selectedPaths;
+    const paths = (selected.length
+      ? fs.displayRows.filter((r) => selected.includes(r.path) && !r.isDir)
+      : fs.displayRows.filter((r) => !r.isDir)
+    ).map((r) => r.path);
+    ui.openChecksum(paths, baseDir);
+  } else if (key === 'share') ui.openShare(fs.selectedPaths);
   else if (key === 'compress') fs.compressPaths(fs.selectedPaths);
   else if (key === 'compress_adv') ui.openCompress(fs.selectedPaths);
   else if (key === 'history') {

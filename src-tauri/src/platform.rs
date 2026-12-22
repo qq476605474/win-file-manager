@@ -531,6 +531,445 @@ mod imp {
         Ok(())
     }
 
+    // ---- Finder 服务：在 WinFile 中打开 ----
+    static SERVICE_APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+    static SERVICE_PATHS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+    pub fn register_finder_service(app: tauri::AppHandle) {
+        use objc2::rc::Retained;
+        use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
+        use objc2::{define_class, msg_send, MainThreadMarker, MainThreadOnly};
+        use objc2_app_kit::{NSApplication, NSPasteboard};
+        use objc2_foundation::{NSArray, NSError, NSString};
+
+        let _ = SERVICE_APP.set(app.clone());
+        struct ServiceProviderIvars;
+        define_class!(
+            #[unsafe(super(NSObject))]
+            #[thread_kind = MainThreadOnly]
+            #[ivars = ServiceProviderIvars]
+            struct ServiceProvider;
+
+            unsafe impl NSObjectProtocol for ServiceProvider {}
+
+            impl ServiceProvider {
+                #[unsafe(method(openInWinFile:userData:error:))]
+                fn open_in_winfile(
+                    &self,
+                    pboard: &NSPasteboard,
+                    _user_data: &NSString,
+                    _error: *mut *mut NSError,
+                ) {
+                    let pb_type = NSString::from_str("NSFilenamesPboardType");
+                    let mut paths: Vec<String> = Vec::new();
+                    if let Some(obj) = pboard.propertyListForType(&pb_type) {
+                        let arr: &NSArray<NSString> =
+                            unsafe { &*(Retained::as_ptr(&obj) as *const NSArray<NSString>) };
+                        for s in arr.iter() {
+                            paths.push(s.to_string());
+                        }
+                    }
+                    if paths.is_empty() {
+                        let url_type = unsafe { objc2_app_kit::NSPasteboardTypeFileURL };
+                        if let Some(s) = pboard.stringForType(url_type) {
+                            let raw = s.to_string();
+                            if let Some(rest) = raw.strip_prefix("file://") {
+                                if let Ok(decoded) = percent_decode(rest) {
+                                    paths.push(decoded);
+                                }
+                            }
+                        }
+                    }
+                    if paths.is_empty() {
+                        return;
+                    }
+                    if let Ok(mut guard) = SERVICE_PATHS.lock() {
+                        guard.extend(paths.clone());
+                    }
+                    if let Some(app) = SERVICE_APP.get() {
+                        use tauri::{Emitter, Manager};
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.show();
+                            let _ = w.unminimize();
+                            let _ = w.set_focus();
+                        }
+                        let _ = app.emit("open-external-paths", paths);
+                    }
+                }
+            }
+        );
+
+        impl ServiceProvider {
+            fn new(mtm: MainThreadMarker) -> Retained<Self> {
+                let this = Self::alloc(mtm).set_ivars(ServiceProviderIvars);
+                unsafe { msg_send![super(this), init] }
+            }
+        }
+
+        if let Some(mtm) = MainThreadMarker::new() {
+            let provider = ServiceProvider::new(mtm);
+            let app = NSApplication::sharedApplication(mtm);
+            let any: &AnyObject = &provider;
+            unsafe {
+                app.setServicesProvider(Some(any));
+            }
+            std::mem::forget(provider);
+        }
+    }
+
+    fn percent_decode(input: &str) -> Result<String, ()> {
+        let bytes = input.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut i = 0usize;
+        while i < bytes.len() {
+            if bytes[i] == b'%' && i + 2 < bytes.len() {
+                let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).map_err(|_| ())?;
+                let v = u8::from_str_radix(hex, 16).map_err(|_| ())?;
+                out.push(v);
+                i += 3;
+            } else {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+        String::from_utf8(out).map_err(|_| ())
+    }
+
+    pub fn take_service_paths() -> Vec<String> {
+        SERVICE_PATHS
+            .lock()
+            .map(|mut g| std::mem::take(&mut *g))
+            .unwrap_or_default()
+    }
+
+    // ---- Dock 菜单 ----
+    static DOCK_MENU_PTR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    static DOCK_TARGET_PTR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    static DOCK_APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+
+    extern "C" fn dock_menu_imp(_this: *mut std::ffi::c_void, _cmd: *mut std::ffi::c_void) -> *mut std::ffi::c_void {
+        DOCK_MENU_PTR.load(std::sync::atomic::Ordering::SeqCst) as *mut std::ffi::c_void
+    }
+
+    pub fn register_dock_menu(app: tauri::AppHandle) {
+        use objc2::rc::Retained;
+        use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
+        use objc2::{define_class, msg_send, MainThreadMarker, MainThreadOnly};
+        use objc2_app_kit::{NSApplication, NSMenuItem};
+        use objc2_foundation::NSString;
+
+        let _ = DOCK_APP.set(app);
+
+        struct DockTargetIvars;
+        define_class!(
+            #[unsafe(super(NSObject))]
+            #[thread_kind = MainThreadOnly]
+            #[ivars = DockTargetIvars]
+            struct DockTarget;
+
+            unsafe impl NSObjectProtocol for DockTarget {}
+
+            impl DockTarget {
+                #[unsafe(method(showMainWindow:))]
+                fn show_main_window(&self, _sender: &NSMenuItem) {
+                    if let Some(app) = DOCK_APP.get() {
+                        use tauri::{Emitter, Manager};
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.show();
+                            let _ = w.unminimize();
+                            let _ = w.set_focus();
+                        }
+                        let _ = app.emit("menu-action", "app.show".to_string());
+                    }
+                }
+
+                #[unsafe(method(newWindow:))]
+                fn new_window(&self, _sender: &NSMenuItem) {
+                    use tauri::Emitter;
+                    if let Some(app) = DOCK_APP.get() {
+                        let _ = app.emit("menu-action", "file.newWindow".to_string());
+                        use tauri::Manager;
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                        }
+                    }
+                }
+
+                #[unsafe(method(openRecent:))]
+                fn open_recent(&self, sender: &NSMenuItem) {
+                    use tauri::Emitter;
+                    if let Some(app) = DOCK_APP.get() {
+                        if let Some(obj) = sender.representedObject() {
+                            let path: &NSString = unsafe {
+                                &*(Retained::as_ptr(&obj) as *const NSString)
+                            };
+                            let _ = tauri::Emitter::emit(
+                                app,
+                                "menu-action",
+                                format!("file.openRecent:{}", path.to_string()),
+                            );
+                            use tauri::Manager;
+                            if let Some(w) = app.get_webview_window("main") {
+                                let _ = w.show();
+                                let _ = w.set_focus();
+                            }
+                        }
+                    }
+                }
+            }
+        );
+
+        impl DockTarget {
+            fn new(mtm: MainThreadMarker) -> Retained<Self> {
+                let this = Self::alloc(mtm).set_ivars(DockTargetIvars);
+                unsafe { msg_send![super(this), init] }
+            }
+        }
+
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        // 保存 target，避免菜单项弱引用失效
+        if DOCK_TARGET_PTR.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+            let target = DockTarget::new(mtm);
+            DOCK_TARGET_PTR.store(
+                Retained::into_raw(target) as usize,
+                std::sync::atomic::Ordering::SeqCst,
+            );
+        }
+        let target_ptr = DOCK_TARGET_PTR.load(std::sync::atomic::Ordering::SeqCst) as *mut AnyObject;
+        let target: &AnyObject = unsafe { &*target_ptr };
+
+        let menu = objc2_app_kit::NSMenu::initWithTitle(
+            objc2_app_kit::NSMenu::alloc(mtm),
+            &NSString::from_str("WinFile"),
+        );
+        let show_item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                &NSString::from_str("显示主窗口"),
+                Some(objc2::sel!(showMainWindow:)),
+                &NSString::from_str(""),
+            )
+        };
+        unsafe { show_item.setTarget(Some(target)) };
+        menu.addItem(&show_item);
+        let new_item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                &NSString::from_str("新建窗口"),
+                Some(objc2::sel!(newWindow:)),
+                &NSString::from_str(""),
+            )
+        };
+        unsafe { new_item.setTarget(Some(target)) };
+        menu.addItem(&new_item);
+
+        let menu_ptr = Retained::into_raw(menu) as usize;
+        let old = DOCK_MENU_PTR.swap(menu_ptr, std::sync::atomic::Ordering::SeqCst);
+        if old != 0 {
+            // 旧菜单可能仍被系统引用，先不释放
+            let _ = old;
+        }
+
+        // 将 applicationDockMenu: 方法注入当前应用 delegate
+        let nsapp = NSApplication::sharedApplication(mtm);
+        if let Some(delegate) = nsapp.delegate() {
+            let obj_ptr = Retained::as_ptr(&delegate) as *const std::ffi::c_void as *mut std::ffi::c_void;
+            #[link(name = "objc")]
+            unsafe extern "C" {
+                fn object_getClass(obj: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
+                fn class_addMethod(
+                    cls: *mut std::ffi::c_void,
+                    name: *const std::ffi::c_void,
+                    imp: *const std::ffi::c_void,
+                    types: *const std::ffi::c_char,
+                ) -> u8;
+                fn class_getInstanceMethod(
+                    cls: *mut std::ffi::c_void,
+                    name: *const std::ffi::c_void,
+                ) -> *mut std::ffi::c_void;
+                fn method_setImplementation(
+                    method: *mut std::ffi::c_void,
+                    imp: *const std::ffi::c_void,
+                ) -> *const std::ffi::c_void;
+            }
+            unsafe {
+                let cls = object_getClass(obj_ptr);
+                let sel = objc2::sel!(applicationDockMenu:);
+                let sel_ptr: *const std::ffi::c_void =
+                    std::mem::transmute::<objc2::runtime::Sel, *const std::ffi::c_void>(sel);
+                let types = b"@:@\0".as_ptr() as *const std::ffi::c_char;
+                let imp = dock_menu_imp as *const std::ffi::c_void;
+                if class_addMethod(cls, sel_ptr, imp, types) == 0 {
+                    let existing = class_getInstanceMethod(cls, sel_ptr);
+                    if !existing.is_null() {
+                        method_setImplementation(existing, imp);
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn update_dock_menu(app: &tauri::AppHandle, recent: &[String], language: &str) {
+        use objc2::rc::Retained;
+        use objc2::runtime::AnyObject;
+        use objc2::{MainThreadMarker, MainThreadOnly};
+        use objc2_app_kit::{NSMenu, NSMenuItem};
+        use objc2_foundation::{NSString, NSURL};
+
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let menu_ptr = DOCK_MENU_PTR.load(std::sync::atomic::Ordering::SeqCst) as *mut NSMenu;
+        let target_ptr = DOCK_TARGET_PTR.load(std::sync::atomic::Ordering::SeqCst) as *mut AnyObject;
+        if menu_ptr.is_null() || target_ptr.is_null() {
+            return;
+        }
+        let menu: &NSMenu = unsafe { &*menu_ptr };
+        let target: &AnyObject = unsafe { &*target_ptr };
+        let t = crate::menu::Translator::new(language);
+        menu.removeAllItems();
+        let show_item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                &NSString::from_str(&t.t("显示主窗口", "Show Main Window")),
+                Some(objc2::sel!(showMainWindow:)),
+                &NSString::from_str(""),
+            )
+        };
+        unsafe { show_item.setTarget(Some(target)) };
+        menu.addItem(&show_item);
+        let new_item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                &NSString::from_str(&t.t("新建窗口", "New Window")),
+                Some(objc2::sel!(newWindow:)),
+                &NSString::from_str(""),
+            )
+        };
+        unsafe { new_item.setTarget(Some(target)) };
+        menu.addItem(&new_item);
+        let _ = app;
+        if recent.is_empty() {
+            return;
+        }
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        let header = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                &NSString::from_str(&t.t("最近打开", "Recent")),
+                None,
+                &NSString::from_str(""),
+            )
+        };
+        header.setEnabled(false);
+        menu.addItem(&header);
+        for path in recent.iter().take(8) {
+            let name = std::path::Path::new(path)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| path.clone());
+            let item = unsafe {
+                NSMenuItem::initWithTitle_action_keyEquivalent(
+                    NSMenuItem::alloc(mtm),
+                    &NSString::from_str(&name),
+                    Some(objc2::sel!(openRecent:)),
+                    &NSString::from_str(""),
+                )
+            };
+            unsafe {
+                item.setTarget(Some(target));
+                let url_obj = NSURL::fileURLWithPath(&NSString::from_str(path));
+                let any: &AnyObject = &url_obj;
+                let ns_path = NSString::from_str(path);
+                let any_str: &AnyObject = &ns_path;
+                let _ = any;
+                item.setRepresentedObject(Some(any_str));
+            }
+            menu.addItem(&item);
+        }
+    }
+
+    // ---- 分享菜单 ----
+    fn sharing_items(paths: &[String]) -> objc2::rc::Retained<objc2_foundation::NSArray<objc2_foundation::NSURL>> {
+        use objc2_foundation::{NSArray, NSString, NSURL};
+        let urls: Vec<objc2::rc::Retained<NSURL>> = paths
+            .iter()
+            .filter(|p| !p.is_empty())
+            .map(|p| NSURL::fileURLWithPath(&NSString::from_str(p)))
+            .collect();
+        NSArray::from_retained_slice(&urls)
+    }
+
+    pub fn list_share_services(paths: &[String]) -> Result<Vec<String>, AppError> {
+        use objc2_app_kit::NSSharingService;
+        if paths.is_empty() {
+            return Ok(Vec::new());
+        }
+        let items = sharing_items(paths);
+        let arr: &objc2_foundation::NSArray =
+            unsafe { &*(objc2::rc::Retained::as_ptr(&items) as *const objc2_foundation::NSArray) };
+        let services = unsafe { NSSharingService::sharingServicesForItems(arr) };
+        let mut out = Vec::new();
+        for svc in services.iter() {
+            out.push(svc.title().to_string());
+        }
+        Ok(out)
+    }
+
+    pub fn share_with_service(paths: &[String], index: usize) -> Result<(), AppError> {
+        use objc2_app_kit::NSSharingService;
+        if paths.is_empty() {
+            return Err(AppError::new("INVALID_ARGS", "没有可分享的项目"));
+        }
+        let items = sharing_items(paths);
+        let arr: &objc2_foundation::NSArray =
+            unsafe { &*(objc2::rc::Retained::as_ptr(&items) as *const objc2_foundation::NSArray) };
+        let services = unsafe { NSSharingService::sharingServicesForItems(arr) };
+        let Some(svc) = services.iter().nth(index) else {
+            return Err(AppError::new("NOT_FOUND", "分享服务不可用"));
+        };
+        unsafe {
+            svc.performWithItems(arr);
+        }
+        Ok(())
+    }
+
+    // ---- 设为默认打开方式 ----
+    pub fn set_default_app(file: &str, app_path: &str) -> Result<(), AppError> {
+        use objc2_app_kit::NSWorkspace;
+        use objc2_foundation::{NSError, NSString, NSURL};
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let app_url = NSURL::fileURLWithPath(&NSString::from_str(app_path));
+        let file_url = NSURL::fileURLWithPath(&NSString::from_str(file));
+        let (tx, rx) = mpsc::channel::<Option<String>>();
+        let tx = std::sync::Mutex::new(tx);
+        let handler = block2::RcBlock::new(move |err: *mut NSError| {
+            let msg = if err.is_null() {
+                None
+            } else {
+                Some(unsafe { (*err).localizedDescription().to_string() })
+            };
+            if let Ok(guard) = tx.lock() {
+                let _ = guard.send(msg);
+            }
+        });
+        let ws = NSWorkspace::sharedWorkspace();
+        ws.setDefaultApplicationAtURL_toOpenFileAtURL_completionHandler(
+            &app_url,
+            &file_url,
+            Some(&handler),
+        );
+        match rx.recv_timeout(Duration::from_secs(6)) {
+            Ok(None) => Ok(()),
+            Ok(Some(msg)) => Err(AppError::new("IO_ERROR", format!("设置默认打开方式失败: {}", msg))),
+            Err(_) => Ok(()),
+        }
+    }
+
     pub fn eject_volume(path: &str) -> Result<(), AppError> {
         if path == "/" {
             return Err(AppError::new("INVALID_ARGS", "无法推出系统磁盘"));
@@ -687,6 +1126,17 @@ mod imp {
         Vec::new()
     }
 
+    pub fn register_dock_menu(_app: tauri::AppHandle) {}
+    pub fn update_dock_menu(_app: &tauri::AppHandle, _recent: &[String], _language: &str) {}
+    pub fn register_finder_service(_app: tauri::AppHandle) {}
+    pub fn take_service_paths() -> Vec<String> { Vec::new() }
+    pub fn list_share_services(_paths: &[String]) -> Result<Vec<String>, AppError> { Ok(Vec::new()) }
+    pub fn share_with_service(_paths: &[String], _index: usize) -> Result<(), AppError> {
+        Err(AppError::new("UNSUPPORTED", "当前平台暂不支持系统分享"))
+    }
+    pub fn set_default_app(_file: &str, _app_path: &str) -> Result<(), AppError> {
+        Err(AppError::new("UNSUPPORTED", "当前平台暂不支持设置默认打开方式"))
+    }
     pub fn eject_volume(_path: &str) -> Result<(), AppError> {
         Err(AppError::new("UNSUPPORTED", "当前平台暂不支持推出磁盘"))
     }
@@ -793,6 +1243,17 @@ mod imp {
         Vec::new()
     }
 
+    pub fn register_dock_menu(_app: tauri::AppHandle) {}
+    pub fn update_dock_menu(_app: &tauri::AppHandle, _recent: &[String], _language: &str) {}
+    pub fn register_finder_service(_app: tauri::AppHandle) {}
+    pub fn take_service_paths() -> Vec<String> { Vec::new() }
+    pub fn list_share_services(_paths: &[String]) -> Result<Vec<String>, AppError> { Ok(Vec::new()) }
+    pub fn share_with_service(_paths: &[String], _index: usize) -> Result<(), AppError> {
+        Err(AppError::new("UNSUPPORTED", "当前平台暂不支持系统分享"))
+    }
+    pub fn set_default_app(_file: &str, _app_path: &str) -> Result<(), AppError> {
+        Err(AppError::new("UNSUPPORTED", "当前平台暂不支持设置默认打开方式"))
+    }
     pub fn eject_volume(_path: &str) -> Result<(), AppError> {
         Err(AppError::new("UNSUPPORTED", "当前平台暂不支持推出磁盘"))
     }

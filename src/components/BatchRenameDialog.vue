@@ -9,6 +9,22 @@
     <div class="batch-rename-body">
       <div class="batch-form">
         <div class="batch-row">
+          <label>预设</label>
+          <n-select
+            v-model:value="selectedPreset"
+            size="small"
+            clearable
+            placeholder="选择已保存的预设"
+            :options="presetOptions"
+            style="width: 220px"
+            @update:value="applyPreset"
+          />
+          <n-button size="small" @click="savePreset">保存为预设</n-button>
+          <n-button size="small" :disabled="!selectedPreset" @click="deletePreset">
+            删除预设
+          </n-button>
+        </div>
+        <div class="batch-row">
           <label>查找</label>
           <n-input v-model:value="opts.find" size="small" placeholder="要查找的文本" clearable />
           <n-input v-model:value="opts.replace" size="small" placeholder="替换为" clearable />
@@ -86,6 +102,7 @@ import {
   NInput,
   NInputNumber,
   NModal,
+  NSelect,
   type DataTableColumns,
 } from 'naive-ui';
 import {
@@ -97,10 +114,14 @@ import {
 import { useUiStore } from '../stores/ui';
 import { useActiveFs } from '../stores/pane';
 import { message } from '../services/feedback';
+import { useSettingsStore } from '../stores/settings';
+import { promptInputText } from '../utils/groupDialog';
 import { basename } from '../utils/path';
 
 const ui = useUiStore();
 const fs = useActiveFs();
+const settingsStore = useSettingsStore();
+const selectedPreset = ref<string | null>(null);
 const opts = reactive<BatchRenameOptions>(defaultBatchRenameOptions());
 const applying = ref(false);
 
@@ -128,9 +149,49 @@ watch(
   (v) => {
     if (v) {
       Object.assign(opts, defaultBatchRenameOptions());
+      selectedPreset.value = null;
     }
   }
 );
+
+const presetOptions = computed(() =>
+  (settingsStore.settings.batchRenamePresets || []).map((p) => ({
+    label: p.name,
+    value: p.name,
+  }))
+);
+
+function applyPreset(name: string | null) {
+  if (!name) return;
+  const preset = (settingsStore.settings.batchRenamePresets || []).find((p) => p.name === name);
+  if (preset) {
+    Object.assign(opts, defaultBatchRenameOptions(), preset.options);
+    message.info(`已应用预设「${name}」`);
+  }
+}
+
+function savePreset() {
+  promptInputText('保存批量重命名预设', selectedPreset.value || '', '预设名称', (name) => {
+    const snapshot = JSON.parse(JSON.stringify(opts));
+    const list = settingsStore.settings.batchRenamePresets || [];
+    const idx = list.findIndex((p) => p.name === name);
+    if (idx >= 0) list[idx] = { name, options: snapshot };
+    else list.push({ name, options: snapshot });
+    settingsStore.settings.batchRenamePresets = [...list];
+    selectedPreset.value = name;
+    message.success(`已保存预设「${name}」`);
+  });
+}
+
+function deletePreset() {
+  const name = selectedPreset.value;
+  if (!name) return;
+  settingsStore.settings.batchRenamePresets = (
+    settingsStore.settings.batchRenamePresets || []
+  ).filter((p) => p.name !== name);
+  selectedPreset.value = null;
+  message.info(`已删除预设「${name}」`);
+}
 
 const columns: DataTableColumns<RenamePreviewItem> = [
   {

@@ -1,5 +1,6 @@
 mod archive;
 mod commands;
+mod extras;
 mod fs_util;
 mod history;
 mod menu;
@@ -82,6 +83,8 @@ pub fn run() {
             let app_menu = menu::build_app_menu(app.handle(), "zh-CN")?;
             app.handle().set_menu(app_menu)?;
             platform::register_global_hotkey(app.handle().clone());
+            platform::register_finder_service(app.handle().clone());
+            platform::register_dock_menu(app.handle().clone());
             Ok(())
         })
         .on_menu_event(|app, event| {
@@ -162,6 +165,17 @@ pub fn run() {
             commands::load_window_states,
             commands::save_window_state,
             commands::remove_window_state,
+            commands::paths_same_volume,
+            commands::read_hex_preview,
+            commands::read_office_preview,
+            commands::media_metadata,
+            commands::write_text_file,
+            commands::archive_preview_entry,
+            commands::list_share_services,
+            commands::share_with_service,
+            commands::set_default_app,
+            commands::take_service_paths,
+            commands::set_recent_files,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

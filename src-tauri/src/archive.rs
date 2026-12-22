@@ -381,6 +381,27 @@ pub fn extract(
     extract_impl(Some(app), task_id, raw_path, raw_dest, selected, password)
 }
 
+pub fn extract_silent(
+    raw_path: &str,
+    raw_dest: &str,
+    selected: Option<Vec<String>>,
+    password: Option<&str>,
+) -> Result<usize, AppError> {
+    extract_impl(None, "", raw_path, raw_dest, selected, password)
+}
+
+pub fn human_size(bytes: u64) -> String {
+    if bytes < 1024 {
+        format!("{} B", bytes)
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else if bytes < 1024 * 1024 * 1024 {
+        format!("{:.1} MB", bytes as f64 / 1024.0 / 1024.0)
+    } else {
+        format!("{:.2} GB", bytes as f64 / 1024.0 / 1024.0 / 1024.0)
+    }
+}
+
 fn maybe_emit(
     app: Option<&AppHandle>,
     task_id: &str,
@@ -763,6 +784,36 @@ pub fn compress_advanced(
     let split_mb = opts.split_mb;
     let total: u64 = paths.iter().map(|p| count_files(p)).sum();
 
+    if opts.format.eq_ignore_ascii_case("tar.gz") || opts.format.eq_ignore_ascii_case("tgz") {
+        let name = default_archive_name(&paths, opts.name.as_deref(), "tar.gz");
+        let target = unique_path(&dest_dir.join(name));
+        let file = File::create(&target).map_err(AppError::from)?;
+        let enc = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+        let mut builder = tar::Builder::new(enc);
+        for p in &paths {
+            let base = p
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "item".to_string());
+            if p.is_dir() {
+                builder
+                    .append_dir_all(&base, p)
+                    .map_err(|e| AppError::new("ARCHIVE_ERROR", e.to_string()))?;
+            } else {
+                builder
+                    .append_path_with_name(p, &base)
+                    .map_err(|e| AppError::new("ARCHIVE_ERROR", e.to_string()))?;
+            }
+        }
+        let enc = builder
+            .into_inner()
+            .map_err(|e| AppError::new("ARCHIVE_ERROR", e.to_string()))?;
+        enc.finish()
+            .map_err(|e| AppError::new("ARCHIVE_ERROR", e.to_string()))?;
+        emit_progress(app, task_id, "done", "", total, total);
+        return Ok(normalize_display_path(&target));
+    }
+
     if format == "7z" || split_mb > 0 {
         let Some(bin) = find_7zz() else {
             return Err(AppError::new(
@@ -969,6 +1020,66 @@ pub fn remove_entries_from_zip(raw_archive: &str, names: &[String]) -> Result<()
     }
     fs::rename(&tmp, &archive_path).map_err(AppError::from)?;
     Ok(())
+}
+
+fn run_7zz_update(
+    raw_archive: &str,
+    op: &str,
+    items: &[String],
+    password: Option<&str>,
+    is_add: bool,
+) -> Result<(), AppError> {
+    let Some(bin) = find_7zz() else {
+        return Err(AppError::new(
+            "UNSUPPORTED_ARCHIVE",
+            "处理 7z 压缩包需要安装 7-Zip（7zz）",
+        ));
+    };
+    let archive = resolve_input(raw_archive);
+    let mut cmd = Command::new(&bin);
+    cmd.env("LC_ALL", "C");
+    cmd.stdin(Stdio::null());
+    cmd.arg(op).arg("-y").arg("-bd");
+    let pwd = password.unwrap_or("").trim().to_string();
+    cmd.arg(format!("-p{}", pwd));
+    if is_add && !pwd.is_empty() {
+        cmd.arg("-mhe=on");
+    }
+    cmd.arg(&archive);
+    for item in items {
+        let p = if is_add { resolve_input(item) } else { PathBuf::from(item) };
+        if is_add && !path_exists(&p) {
+            continue;
+        }
+        cmd.arg(&p);
+    }
+    let output = cmd
+        .output()
+        .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+        return Err(map_7zz_error(&format!("{}\n{}", stderr, stdout)));
+    }
+    Ok(())
+}
+
+/// 原地向 7z 压缩包添加文件（支持加密 7z；需要本机 7zz）
+pub fn add_files_to_7z(
+    raw_archive: &str,
+    files: &[String],
+    password: Option<&str>,
+) -> Result<(), AppError> {
+    run_7zz_update(raw_archive, "u", files, password, true)
+}
+
+/// 原地从 7z 压缩包删除条目（支持加密 7z；需要本机 7zz）
+pub fn remove_entries_from_7z(
+    raw_archive: &str,
+    names: &[String],
+    password: Option<&str>,
+) -> Result<(), AppError> {
+    run_7zz_update(raw_archive, "d", names, password, false)
 }
 
 #[cfg(test)]

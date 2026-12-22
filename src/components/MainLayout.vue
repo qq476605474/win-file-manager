@@ -4,6 +4,8 @@
     :class="{
       dark: settingsStore.isDark,
       compact: settingsStore.settings.density === 'compact',
+      'no-animations': !settingsStore.settings.animations,
+      'high-contrast': settingsStore.settings.highContrast,
       ['font-' + settingsStore.settings.fontSize]: true,
     }"
     :style="{
@@ -56,6 +58,9 @@
     <AboutDialog />
     <HistoryDialog v-if="settingsStore.settings.historyEnabled" />
     <CompressDialog />
+    <ShareDialog />
+    <BatchAttributesDialog />
+    <ChecksumDialog />
     <CustomShortcutsDialog />
 
     <n-dropdown
@@ -82,7 +87,7 @@ import { useFsStore, useSecondaryFsStore } from '../stores/fs';
 import { getActiveFs, useActiveFs } from '../stores/pane';
 import { useUiStore } from '../stores/ui';
 import { useSettingsStore } from '../stores/settings';
-import { TRASH_PATH } from '../utils/path';
+import { parentPath, TRASH_PATH } from '../utils/path';
 import CommandBar from './CommandBar.vue';
 import RibbonBar from './RibbonBar.vue';
 import Sidebar from './Sidebar.vue';
@@ -104,7 +109,12 @@ import AboutDialog from './AboutDialog.vue';
 import HistoryDialog from './HistoryDialog.vue';
 import CompressDialog from './CompressDialog.vue';
 import CustomShortcutsDialog from './CustomShortcutsDialog.vue';
+import ShareDialog from './ShareDialog.vue';
+import BatchAttributesDialog from './BatchAttributesDialog.vue';
+import ChecksumDialog from './ChecksumDialog.vue';
 import { autoCheckForUpdates } from '../lib/updater';
+import { resolveLocale } from '../utils/i18n';
+import { message } from '../services/feedback';
 import { api } from '../services/api';
 import { getFontFamilyCss } from '../utils/font';
 
@@ -147,6 +157,15 @@ function handleMenuAction(action: string) {
       break;
     case 'file.closeTab':
       f.closeTab(f.activeTabId);
+      break;
+    case 'file.reopenClosedTab':
+      f.reopenClosedTab();
+      break;
+    default:
+      if (action.startsWith('file.openRecent:')) {
+        const path = action.slice('file.openRecent:'.length);
+        if (path) f.openRecentFile(path);
+      }
       break;
     case 'file.newFolder':
       f.createFolder();
@@ -216,6 +235,59 @@ function onKeydown(e: KeyboardEvent) {
   getActiveFs().handleKeydown(e);
 }
 
+function onMouseUp(e: MouseEvent) {
+  // 鼠标侧键：后退 / 前进
+  if (e.button === 3) {
+    e.preventDefault();
+    getActiveFs().back();
+  } else if (e.button === 4) {
+    e.preventDefault();
+    getActiveFs().forward();
+  }
+}
+
+let wheelAccum = 0;
+let wheelResetTimer: ReturnType<typeof setTimeout> | undefined;
+let lastSwipeNav = 0;
+function onWheelNav(e: WheelEvent) {
+  if (e.ctrlKey || Math.abs(e.deltaX) < Math.abs(e.deltaY) * 1.2) return;
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('input, textarea, .n-select, .n-dropdown-menu, .n-data-table-th')) return;
+  wheelAccum += e.deltaX;
+  if (wheelResetTimer) clearTimeout(wheelResetTimer);
+  wheelResetTimer = setTimeout(() => {
+    wheelAccum = 0;
+  }, 300);
+  const now = Date.now();
+  if (Math.abs(wheelAccum) >= 140 && now - lastSwipeNav > 650) {
+    lastSwipeNav = now;
+    if (wheelAccum > 0) getActiveFs().back();
+    else getActiveFs().forward();
+    wheelAccum = 0;
+  }
+}
+
+async function handleExternalPaths(paths: string[]) {
+  if (!paths.length) return;
+  const f = getActiveFs();
+  for (let i = 0; i < paths.length; i++) {
+    const p = paths[i];
+    try {
+      const props = await api.getProperties(p);
+      if (props.isDir) {
+        await f.newTab(p);
+      } else {
+        await f.navigate(parentPath(p));
+        f.selectSingle(p);
+      }
+    } catch {
+      // ignore invalid path
+    }
+  }
+}
+
+let unlistenExternalPaths: (() => void) | null = null;
+
 function onDocMouseDown(e: MouseEvent) {
   if (!ui.contextMenu.show) return;
   const target = e.target as HTMLElement | null;
@@ -267,19 +339,36 @@ async function setupExternalDrop() {
       const el = document.elementFromPoint(x, y) as HTMLElement | null;
       let targetDir: string | undefined;
       let paneStore = getActiveFs();
+      let archivePath: string | null = null;
       if (el) {
         const paneEl = el.closest('.pane-view') as HTMLElement | null;
         const isSecondaryPane = !!paneEl && !!paneEl.closest('.pane-slot') && paneEl === document.querySelectorAll('.pane-view')[1];
         if (isSecondaryPane) paneStore = secondaryFs;
+        const archiveEl = el.closest('[data-archive-path]') as HTMLElement | null;
+        const rowEl = el.closest('[data-row-is-dir="true"]') as HTMLElement | null;
         const dropEl = el.closest('[data-drop-path]') as HTMLElement | null;
-        if (dropEl?.dataset.dropPath) {
-          targetDir = dropEl.dataset.dropPath;
-        } else {
-          const rowEl = el.closest('[data-row-is-dir="true"]') as HTMLElement | null;
-          if (rowEl?.dataset.path) targetDir = rowEl.dataset.path;
-        }
+        if (archiveEl?.dataset.archivePath) archivePath = archiveEl.dataset.archivePath;
+        else if (rowEl?.dataset.path) targetDir = rowEl.dataset.path;
+        else if (dropEl?.dataset.dropPath) targetDir = dropEl.dataset.dropPath;
       }
-      paneStore.handleExternalDrop(paths, targetDir);
+      if (archivePath) {
+        api.archiveAddFiles(archivePath, paths).then(async () => {
+          message.success(`已添加 ${paths.length} 个项目到压缩包`);
+          await paneStore.refresh();
+        }).catch((e) => message.error(String((e as { message?: string })?.message || e)));
+        return;
+      }
+      const dest = targetDir || paneStore.activeTab?.path || '';
+      api
+        .pathsSameVolume(paths, dest)
+        .catch(() => false)
+        .then((same) =>
+          paneStore.handleExternalDrop(
+            paths,
+            targetDir,
+            same && settingsStore.settings.allowDragMove ? 'move' : 'copy'
+          )
+        );
     });
   } catch {
     // 外部拖入不可用时忽略
@@ -327,8 +416,24 @@ watch(
   }
 );
 
+watch(
+  [
+    () => (settingsStore.settings.recentFiles || []).join('\n'),
+    () => settingsStore.settings.language,
+  ],
+  () => {
+    if (!('__TAURI_INTERNALS__' in window)) return;
+    const lang = resolveLocale(settingsStore.settings.language);
+    api
+      .setRecentFiles(lang, settingsStore.settings.recentFiles || [])
+      .catch(() => {});
+  }
+);
+
 onMounted(async () => {
   window.addEventListener('keydown', onKeydown);
+  window.addEventListener('mouseup', onMouseUp);
+  window.addEventListener('wheel', onWheelNav, { passive: true });
   document.addEventListener('mousedown', onDocMouseDown, true);
   document.addEventListener('contextmenu', blockNativeContextMenu, true);
   await fs.init();
@@ -345,6 +450,15 @@ onMounted(async () => {
   } catch {
     // 非 Tauri 环境忽略
   }
+  try {
+    unlistenExternalPaths = await listen<string[]>('open-external-paths', (ev) => {
+      void handleExternalPaths(ev.payload || []);
+    });
+    const pending = await api.takeServicePaths();
+    if (pending.length) void handleExternalPaths(pending);
+  } catch {
+    // 非 Tauri 环境忽略
+  }
   // 启动后静默检查更新，失败不打扰
   autoCheckForUpdates().catch(() => {});
   void runTrashAutoPurge();
@@ -354,9 +468,13 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   if (trashPurgeTimer) clearInterval(trashPurgeTimer);
   window.removeEventListener('keydown', onKeydown);
+  window.removeEventListener('mouseup', onMouseUp);
+  window.removeEventListener('wheel', onWheelNav);
   document.removeEventListener('mousedown', onDocMouseDown, true);
   document.removeEventListener('contextmenu', blockNativeContextMenu, true);
+  if (wheelResetTimer) clearTimeout(wheelResetTimer);
   unlistenDrop?.();
   unlistenMenu?.();
+  unlistenExternalPaths?.();
 });
 </script>

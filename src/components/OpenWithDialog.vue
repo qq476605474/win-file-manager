@@ -48,6 +48,13 @@
     <template #footer>
       <div class="modal-footer">
         <n-button style="margin-right: auto" @click="browseApplication">浏览其他应用…</n-button>
+        <n-button
+          v-if="ui.openWith.paths.length === 1"
+          :disabled="!selectedPath"
+          @click="setDefault"
+        >
+          设为默认打开方式
+        </n-button>
         <n-button @click="ui.closeOpenWith()">取消</n-button>
         <n-button type="primary" :disabled="!selectedPath" @click="choose(selectedPath)">打开</n-button>
       </div>
@@ -62,7 +69,8 @@ import { useUiStore } from '../stores/ui';
 import { useActiveFs } from '../stores/pane';
 import { iconComponent } from '../icons';
 import { basename } from '../utils/path';
-import { pickApplication } from '../services/api';
+import { api, extractError, pickApplication } from '../services/api';
+import { message } from '../services/feedback';
 
 const ui = useUiStore();
 const fs = useActiveFs();
@@ -106,6 +114,17 @@ async function browseApplication() {
   if (!appPath) return;
   ui.apps.push({ name: basename(appPath).replace(/\.app$/i, ''), path: appPath });
   choose(appPath);
+}
+
+async function setDefault() {
+  if (!selectedPath.value || ui.openWith.paths.length !== 1) return;
+  try {
+    await api.setDefaultApp(ui.openWith.paths[0], selectedPath.value);
+    message.success('已设为默认打开方式');
+    ui.closeOpenWith();
+  } catch (e) {
+    message.error(extractError(e));
+  }
 }
 
 function choose(appPath: string) {

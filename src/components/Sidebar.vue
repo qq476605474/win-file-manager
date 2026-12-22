@@ -4,7 +4,24 @@
     :class="{ collapsed: ui.sidebarCollapsed }"
     :style="{ width: settingsStore.settings.sidebarWidth + 'px' }"
   >
-    <div class="sidebar-inner">
+    <div v-if="ui.sidebarCollapsed" class="sidebar-rail">
+      <button
+        v-for="it in railItems"
+        :key="it.path"
+        class="rail-btn"
+        :class="{ active: activePlaceKey === it.path }"
+        :title="it.name"
+        :data-drop-path="dropPathFor(it.path)"
+        @click="fs.navigate(it.path)"
+        @contextmenu.prevent="onPlaceContext($event, it.path)"
+      >
+        <n-icon :size="18" :component="iconComponent(it.icon)" />
+      </button>
+    </div>
+    <div v-else class="sidebar-inner">
+      <div class="sidebar-search">
+        <n-input v-model:value="sideQuery" size="tiny" clearable placeholder="搜索侧边栏" />
+      </div>
       <template v-if="settingsStore.settings.sidebarShowQuickAccess">
         <div class="side-section-title">快速访问</div>
         <n-menu
@@ -16,6 +33,26 @@
           :default-expanded-keys="[]"
           @update:value="onNav"
         />
+      </template>
+
+      <template v-for="grp in visibleGroups" :key="grp.id">
+        <div class="side-group" @contextmenu.prevent="onGroupContext($event, grp.id)">
+          <div class="side-section-title side-group-title">{{ grp.name }}</div>
+          <div
+            v-for="it in grp.items"
+            :key="grp.id + ':' + it.path"
+            class="side-item side-group-item"
+            :class="{ active: fs.activeTab?.path === it.path }"
+            :title="it.path"
+            :data-drop-path="dropPathFor(it.path)"
+            @click="fs.navigate(it.path)"
+            @contextmenu.prevent.stop="onGroupItemContext($event, grp.id, it.path)"
+          >
+            <n-icon :size="15" :component="iconComponent('folder')" />
+            <span class="side-label">{{ it.name }}</span>
+          </div>
+          <div v-if="!grp.items.length" class="side-empty">空分组</div>
+        </div>
       </template>
 
       <template v-if="settingsStore.settings.sidebarShowLocations && cloudPlaces.length">
@@ -142,6 +179,7 @@
 import { computed, h, ref, type VNodeChild } from 'vue';
 import {
   NIcon,
+  NInput,
   NMenu,
   NProgress,
   NTree,
@@ -158,6 +196,7 @@ import { formatSize, iconKey } from '../utils/format';
 import { basename, TRASH_PATH } from '../utils/path';
 import { isDefaultQuickAccessPlace, placeKey } from '../utils/place';
 import { naturalCompare } from '../utils/sort';
+import { promptGroupName } from '../utils/groupDialog';
 
 const fs = useActiveFs();
 const settingsStore = useSettingsStore();
@@ -165,13 +204,88 @@ const ui = useUiStore();
 
 const isCloudPlace = (p: { icon: string }) => p.icon === 'cloud' || p.icon === 'network';
 
-const cloudPlaces = computed(() => fs.sidebar.places.filter(isCloudPlace));
+const sideQuery = ref('');
+const q = computed(() => sideQuery.value.trim().toLowerCase());
+function matchesSide(name: string, _path: string): boolean {
+  const key = q.value;
+  if (!key) return true;
+  return name.toLowerCase().includes(key);
+}
+
+const allCloudPlaces = computed(() => fs.sidebar.places.filter(isCloudPlace));
+const cloudPlaces = computed(() =>
+  allCloudPlaces.value.filter((x) => matchesSide(x.name, x.path))
+);
 
 const activeCloudPath = computed(() => {
   const p = fs.activeTab?.path || '';
-  const hit = cloudPlaces.value.find((x) => x.path === p);
+  const hit = allCloudPlaces.value.find((x) => x.path === p);
   return hit ? hit.path : null;
 });
+
+const railItems = computed(() => {
+  const pinned = settingsStore.settings.pinnedPaths;
+  const hidden = new Set(settingsStore.settings.quickAccessHidden || []);
+  const places = fs.sidebar.places.filter(
+    (pl) => isDefaultQuickAccessPlace(pl) && !hidden.has(placeKey(pl))
+  );
+  return [
+    ...places.map((pl) => ({ name: pl.name, path: pl.path, icon: pl.icon })),
+    ...pinned
+      .filter((p) => !fs.sidebar.places.some((pl) => pl.path === p))
+      .map((p) => ({ name: basename(p), path: p, icon: 'pin' })),
+  ];
+});
+
+const visibleGroups = computed(() => {
+  const groups = settingsStore.settings.sidebarGroups || [];
+  return groups
+    .map((g) => {
+      const nameMatches = !!q.value && g.name.toLowerCase().includes(q.value);
+      const items = g.paths
+        .filter((p) => nameMatches || matchesSide(basename(p), p))
+        .map((p) => ({ path: p, name: basename(p) }));
+      return { id: g.id, name: g.name, items };
+    })
+    .filter((g) => {
+      if (!q.value) return true;
+      return g.items.length > 0 || g.name.toLowerCase().includes(q.value);
+    });
+});
+
+function onGroupContext(e: MouseEvent, groupId: string) {
+  const options = [
+    { label: '重命名分组', key: 'rename' },
+    { label: '删除分组', key: 'delete' },
+  ];
+  ui.openContextMenu(e, options, (key) => {
+    const groups = settingsStore.settings.sidebarGroups || [];
+    const group = groups.find((g) => g.id === groupId);
+    if (!group) return;
+    if (key === 'rename') {
+      promptGroupName('重命名分组', group.name, (name) => {
+        group.name = name;
+      });
+    } else if (key === 'delete') {
+      settingsStore.settings.sidebarGroups = groups.filter((g) => g.id !== groupId);
+    }
+  });
+}
+
+function onGroupItemContext(e: MouseEvent, groupId: string, path: string) {
+  const options = [
+    { label: '在新标签页中打开', key: 'newtab' },
+    { label: '从分组中移除', key: 'remove' },
+    { label: '属性', key: 'props' },
+  ];
+  ui.openContextMenu(e, options, (key) => {
+    if (key === 'newtab') fs.navigate(path, { newTab: true });
+    else if (key === 'remove') {
+      const group = (settingsStore.settings.sidebarGroups || []).find((g) => g.id === groupId);
+      if (group) group.paths = group.paths.filter((p) => p !== path);
+    } else if (key === 'props') ui.openProperties(path);
+  });
+}
 
 function dropPathFor(path: string): string | undefined {
   return path.endsWith('://') ? undefined : path;
@@ -190,7 +304,9 @@ const quickOptions = computed<MenuOption[]>(() => {
       .filter((p) => !fs.sidebar.places.some((pl) => pl.path === p))
       .map((p) => ({ name: basename(p), path: p })),
   ];
-  return items.map((it) => ({ label: it.name, key: it.path }));
+  return items
+    .filter((it) => matchesSide(it.name, it.path))
+    .map((it) => ({ label: it.name, key: it.path }));
 });
 
 const activePlaceKey = computed(() => {
@@ -306,8 +422,16 @@ function onNav(key: string) {
   fs.navigate(key);
 }
 
-const recentPaths = computed(() => (settingsStore.settings.recentPaths || []).slice(0, 8));
-const recentFiles = computed(() => (settingsStore.settings.recentFiles || []).slice(0, 6));
+const recentPaths = computed(() =>
+  (settingsStore.settings.recentPaths || [])
+    .filter((p) => matchesSide(basename(p), p))
+    .slice(0, 8)
+);
+const recentFiles = computed(() =>
+  (settingsStore.settings.recentFiles || [])
+    .filter((p) => matchesSide(basename(p), p))
+    .slice(0, 6)
+);
 
 function clearRecent(kind: 'paths' | 'files') {
   if (kind === 'paths') settingsStore.settings.recentPaths = [];

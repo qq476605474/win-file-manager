@@ -595,7 +595,7 @@ async function invoke(cmd: string, args: any = {}): Promise<any> {
     case 'archive_compress':
     case 'archive_compress_advanced': {
       const arr = (DIRS[args.destDir] ||= []);
-      const fmt = args.options?.format === '7z' ? '7z' : 'zip';
+      const fmt = args.options?.format === '7z' ? '7z' : args.options?.format === 'tar.gz' ? 'tar.gz' : 'zip';
       const nm = uniqueName(args.destDir, args.options?.name ? `${args.options.name}.${fmt}` : `压缩文件.${fmt}`);
       arr.push({ name: nm, isDir: false, size: 1024, modified: Date.now() });
       return join(args.destDir, nm);
@@ -689,8 +689,58 @@ async function invoke(cmd: string, args: any = {}): Promise<any> {
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${color}"/><stop offset="1" stop-color="#ffd43b"/></linearGradient></defs><rect width="128" height="128" fill="url(#g)"/><text x="64" y="76" font-size="28" text-anchor="middle" fill="white" font-family="sans-serif">${label}</text></svg>`;
       return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
     }
+    case 'paths_same_volume':
+      return true;
+    case 'read_hex_preview':
+      return {
+        size: 256,
+        content: '00000000  48 65 6C 6C 6F 2C 20 57  69 6E 46 69 6C 65 21 0A  |Hello, WinFile!|\n00000010  00 01 02 03 04 05 06 07  08 09 0A 0B 0C 0D 0E 0F  |................|',
+        truncated: false,
+      };
+    case 'read_office_preview':
+      return {
+        kind: 'docx',
+        content: 'WinFile 文档预览示例\n\n这是 Office 文档的文本内容预览。',
+        truncated: false,
+      };
+    case 'media_metadata':
+      return [
+        { label: '尺寸', value: '1920 × 1080' },
+        { label: '相机品牌', value: 'Apple' },
+        { label: '相机型号', value: 'iPhone 15 Pro' },
+        { label: '光圈', value: '1.78' },
+        { label: 'ISO', value: '64' },
+      ];
+    case 'write_text_file':
+      return null;
+    case 'archive_preview_entry': {
+      const name = String(args.entry || '');
+      if (/\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(name)) {
+        return {
+          kind: 'image',
+          content: null,
+          dataUrl:
+            'data:image/svg+xml;utf8,' +
+            encodeURIComponent(
+              '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160"><rect width="240" height="160" fill="#4dabf7"/><text x="120" y="90" font-size="22" text-anchor="middle" fill="white" font-family="sans-serif">Preview</text></svg>'
+            ),
+        };
+      }
+      if (/\.(txt|md|json|csv|log|xml)$/i.test(name)) {
+        return { kind: 'text', content: `压缩包内文本预览：${name}\n\n示例内容。`, dataUrl: null };
+      }
+      return { kind: 'binary', content: '该条目暂不支持直接预览', dataUrl: null };
+    }
+    case 'list_share_services':
+      return ['隔空投送', '邮件', '信息'];
+    case 'share_with_service':
+    case 'set_default_app':
+    case 'set_recent_files':
+      return null;
+    case 'take_service_paths':
+      return [];
     case 'plugin:app|version':
-      return '0.1.0';
+      return '0.2.0';
     default:
       console.warn('[mock tauri] unhandled command:', cmd, args);
       return null;

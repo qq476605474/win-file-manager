@@ -1,13 +1,17 @@
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use std::sync::Mutex;
+use tauri::menu::IsMenuItem;
 use tauri::{AppHandle, Emitter, Manager, Wry};
 
-struct Translator {
+static RECENT_FILES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub(crate) struct Translator {
     lang: String,
     dict: Option<serde_json::Value>,
 }
 
 impl Translator {
-    fn new(language: &str) -> Self {
+    pub(crate) fn new(language: &str) -> Self {
         let dict = match language {
             "zh-TW" => serde_json::from_str(include_str!("../../src/utils/locales/zh-TW.json")).ok(),
             "fr" => serde_json::from_str(include_str!("../../src/utils/locales/fr.json")).ok(),
@@ -24,7 +28,7 @@ impl Translator {
         }
     }
 
-    fn t(&self, zh: &str, en: &str) -> String {
+    pub(crate) fn t(&self, zh: &str, en: &str) -> String {
         if self.lang == "zh-CN" {
             return zh.to_string();
         }
@@ -108,12 +112,53 @@ pub fn build_app_menu(app: &AppHandle, language: &str) -> tauri::Result<Menu<Wry
     let new_tab = item(app, "file.newTab", &t, "新建标签页", "New Tab")?;
     let new_window = item(app, "file.newWindow", &t, "新建窗口", "New Window")?;
     let close_tab = item(app, "file.closeTab", &t, "关闭标签页", "Close Tab")?;
-    let sep_f1 = PredefinedMenuItem::separator(app)?;
+    let _sep_f1 = PredefinedMenuItem::separator(app)?;
     let new_folder = item(app, "file.newFolder", &t, "新建文件夹", "New Folder")?;
     let new_file = item(app, "file.newFile", &t, "新建文本文档", "New Text Document")?;
     let sep_f2 = PredefinedMenuItem::separator(app)?;
     let rename = item(app, "file.rename", &t, "重命名", "Rename")?;
     let trash = item(app, "file.trash", &t, "移到回收站", "Move to Trash")?;
+    let reopen_closed = item(
+        app,
+        "file.reopenClosedTab",
+        &t,
+        "重新打开关闭的标签页",
+        "Reopen Closed Tab",
+    )?;
+    let recent_list = RECENT_FILES.lock().map(|g| g.clone()).unwrap_or_default();
+    let mut recent_items: Vec<MenuItem<Wry>> = Vec::new();
+    for path in recent_list.iter().take(10) {
+        let name = std::path::Path::new(path)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| path.clone());
+        recent_items.push(MenuItem::with_id(
+            app,
+            format!("file.openRecent:{}", path),
+            name,
+            true,
+            None::<&str>,
+        )?);
+    }
+    if recent_items.is_empty() {
+        recent_items.push(MenuItem::with_id(
+            app,
+            "file.recentEmpty",
+            t.t("（无）", "(None)"),
+            false,
+            None::<&str>,
+        )?);
+    }
+    let recent_refs: Vec<&dyn IsMenuItem<Wry>> =
+        recent_items.iter().map(|i| i as &dyn IsMenuItem<Wry>).collect();
+    let recent_submenu = Submenu::with_items(
+        app,
+        t.t("最近打开", "Recent"),
+        true,
+        &recent_refs,
+    )?;
+    let sep_f3 = PredefinedMenuItem::separator(app)?;
+    let sep_f4 = PredefinedMenuItem::separator(app)?;
     let file_menu = Submenu::with_items(
         app,
         t.t("文件", "File"),
@@ -122,7 +167,10 @@ pub fn build_app_menu(app: &AppHandle, language: &str) -> tauri::Result<Menu<Wry
             &new_tab,
             &new_window,
             &close_tab,
-            &sep_f1,
+            &reopen_closed,
+            &sep_f3,
+            &recent_submenu,
+            &sep_f4,
             &new_folder,
             &new_file,
             &sep_f2,
@@ -272,7 +320,16 @@ pub fn apply_language(app: &AppHandle, language: &str) -> Result<(), String> {
         let (tooltip, _, _, _) = tray_labels(language);
         let _ = tray.set_tooltip(Some(tooltip));
     }
+    let recent = RECENT_FILES.lock().map(|g| g.clone()).unwrap_or_default();
+    crate::platform::update_dock_menu(app, &recent, language);
     Ok(())
+}
+
+pub fn set_recent_files(app: &AppHandle, language: &str, files: &[String]) -> Result<(), String> {
+    if let Ok(mut guard) = RECENT_FILES.lock() {
+        *guard = files.iter().take(10).cloned().collect();
+    }
+    apply_language(app, language)
 }
 
 pub fn handle_menu_event(app: &AppHandle, id: &str) {

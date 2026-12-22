@@ -76,7 +76,13 @@ export const useTransferStore = defineStore('transfer', () => {
     opts?: TransferOpts
   ) {
     try {
-      const taskId = await api.startTransfer({ op, sources, dest, decisions });
+      const taskId = await api.startTransfer({
+        op,
+        sources,
+        dest,
+        decisions,
+        speedLimitMb: Math.max(0, Number(useSettingsStore().settings.transferSpeedLimitMb) || 0),
+      });
       callbacks.set(taskId, opts || {});
       if (!tasks.value.some((t) => t.taskId === taskId)) {
         tasks.value.unshift({

@@ -12,6 +12,7 @@
         <n-radio-group v-model:value="format" size="small">
           <n-radio-button value="zip">ZIP（兼容性好）</n-radio-button>
           <n-radio-button value="7z">7Z（压缩率更高，需 7zz）</n-radio-button>
+          <n-radio-button value="tar.gz">TAR.GZ（Linux 常用）</n-radio-button>
         </n-radio-group>
       </div>
       <div class="compress-row">
@@ -41,6 +42,9 @@
         <template v-if="format === 'zip' && password">
           ZIP 使用 AES-256 加密。
         </template>
+        <template v-if="format === 'tar.gz'">
+          TAR.GZ 不支持密码与分卷。
+        </template>
       </div>
     </div>
     <template #footer>
@@ -64,7 +68,7 @@ import { basename } from '../utils/path';
 const ui = useUiStore();
 const fs = useActiveFs();
 
-const format = ref<'zip' | '7z'>('zip');
+const format = ref<'zip' | '7z' | 'tar.gz'>('zip');
 const name = ref('');
 const password = ref('');
 const splitMb = ref(0);

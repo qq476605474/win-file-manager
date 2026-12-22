@@ -11,6 +11,7 @@ export const SHORTCUT_ACTIONS: ShortcutActionDef[] = [
   { id: 'nextTab', label: '下一个标签页', group: '标签页与窗口', defaultBindings: ['Mod+Tab'] },
   { id: 'prevTab', label: '上一个标签页', group: '标签页与窗口', defaultBindings: ['Mod+Shift+Tab'] },
   { id: 'tabList', label: '显示所有标签页', group: '标签页与窗口', defaultBindings: ['Mod+Shift+A'] },
+  { id: 'reopenClosedTab', label: '重新打开关闭的标签页', group: '标签页与窗口', defaultBindings: ['Mod+Shift+T'] },
   { id: 'newWindow', label: '新建窗口', group: '标签页与窗口', defaultBindings: ['Mod+N'] },
 
   { id: 'open', label: '打开', group: '文件操作', defaultBindings: ['Enter'] },

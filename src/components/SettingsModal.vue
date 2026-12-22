@@ -88,6 +88,18 @@
             <span class="settings-text dim">详细信息视图中显示表格边框线</span>
           </n-space>
         </n-form-item>
+        <n-form-item label="动画效果">
+          <n-space align="center" :size="10">
+            <n-switch v-model:value="s.animations" size="small" />
+            <span class="settings-text dim">启用界面过渡与动画</span>
+          </n-space>
+        </n-form-item>
+        <n-form-item label="高对比度">
+          <n-space align="center" :size="10">
+            <n-switch v-model:value="s.highContrast" size="small" />
+            <span class="settings-text dim">增强边框与文字对比度</span>
+          </n-space>
+        </n-form-item>
       </n-form>
 
       <n-divider class="settings-divider" />
@@ -140,6 +152,12 @@
           <n-space align="center" :size="10">
             <n-switch v-model:value="s.foldersFirst" size="small" />
             <span class="settings-text dim">文件夹始终排在文件前面</span>
+          </n-space>
+        </n-form-item>
+        <n-form-item label="拖拽移动">
+          <n-space align="center" :size="10">
+            <n-switch v-model:value="s.allowDragMove" size="small" />
+            <span class="settings-text dim">允许拖动文件到文件夹（关闭时禁用文件拖拽，避免误移动）</span>
           </n-space>
         </n-form-item>
         <n-form-item label="回收站清理">
@@ -196,6 +214,42 @@
             :disabled="!s.transferAutoClose"
             :options="autoCloseOptions"
           />
+        </n-form-item>
+        <n-form-item label="速度限制">
+          <n-space align="center" :size="10">
+            <n-input-number
+              v-model:value="s.transferSpeedLimitMb"
+              size="small"
+              :min="0"
+              :step="1"
+              :show-button="false"
+              style="width: 110px"
+            />
+            <span class="settings-text dim">MB/s（0 表示不限制）</span>
+          </n-space>
+        </n-form-item>
+      </n-form>
+
+      <n-divider class="settings-divider" />
+
+      <div class="settings-section-title">状态栏</div>
+      <n-form
+        label-placement="left"
+        label-width="110"
+        label-align="left"
+        size="small"
+        :show-feedback="false"
+        class="settings-form"
+      >
+        <n-form-item label="显示项目">
+          <n-space :size="16">
+            <n-checkbox v-model:checked="s.statusShowCount">项目数</n-checkbox>
+            <n-checkbox v-model:checked="s.statusShowSelected">选中信息</n-checkbox>
+            <n-checkbox v-model:checked="s.statusShowSelectedName">选中名称</n-checkbox>
+            <n-checkbox v-model:checked="s.statusShowSize">选中大小</n-checkbox>
+            <n-checkbox v-model:checked="s.statusShowVolume">磁盘容量</n-checkbox>
+            <n-checkbox v-model:checked="s.statusShowCut">剪切板提示</n-checkbox>
+          </n-space>
         </n-form-item>
       </n-form>
 
@@ -273,6 +327,7 @@ import {
   NDivider,
   NForm,
   NFormItem,
+  NInputNumber,
   NModal,
   NRadioButton,
   NRadioGroup,

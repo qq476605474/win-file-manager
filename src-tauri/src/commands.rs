@@ -947,16 +947,36 @@ pub async fn archive_compress_advanced(
 }
 
 #[tauri::command]
-pub async fn archive_add_files(path: String, files: Vec<String>) -> Result<(), AppError> {
-    tauri::async_runtime::spawn_blocking(move || crate::archive::add_files_to_zip(&path, &files))
-        .await
-        .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+pub async fn archive_add_files(
+    path: String,
+    files: Vec<String>,
+    password: Option<String>,
+) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let lower = path.to_lowercase();
+        if lower.ends_with(".7z") {
+            crate::archive::add_files_to_7z(&path, &files, password.as_deref())
+        } else {
+            crate::archive::add_files_to_zip(&path, &files)
+        }
+    })
+    .await
+    .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
 }
 
 #[tauri::command]
-pub async fn archive_remove_entries(path: String, names: Vec<String>) -> Result<(), AppError> {
+pub async fn archive_remove_entries(
+    path: String,
+    names: Vec<String>,
+    password: Option<String>,
+) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || {
-        crate::archive::remove_entries_from_zip(&path, &names)
+        let lower = path.to_lowercase();
+        if lower.ends_with(".7z") {
+            crate::archive::remove_entries_from_7z(&path, &names, password.as_deref())
+        } else {
+            crate::archive::remove_entries_from_zip(&path, &names)
+        }
     })
     .await
     .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
@@ -1035,4 +1055,79 @@ pub fn set_file_time(
     accessed_ms: Option<i64>,
 ) -> Result<(), AppError> {
     crate::tools::set_times(&path, modified_ms, accessed_ms)
+}
+
+#[tauri::command]
+pub fn paths_same_volume(sources: Vec<String>, dest: String) -> bool {
+    crate::extras::paths_same_volume(&sources, &dest)
+}
+
+#[tauri::command]
+pub fn read_hex_preview(
+    path: String,
+    max_bytes: Option<u32>,
+) -> Result<crate::extras::HexPreview, AppError> {
+    crate::extras::read_hex_preview(&path, max_bytes)
+}
+
+#[tauri::command]
+pub async fn read_office_preview(path: String) -> Result<crate::extras::OfficePreview, AppError> {
+    tauri::async_runtime::spawn_blocking(move || crate::extras::read_office_preview(&path))
+        .await
+        .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub fn media_metadata(path: String) -> Result<Vec<crate::extras::MetaItem>, AppError> {
+    crate::extras::media_metadata(&path)
+}
+
+#[tauri::command]
+pub fn write_text_file(path: String, content: String) -> Result<(), AppError> {
+    crate::extras::write_text_file(&path, &content)
+}
+
+#[tauri::command]
+pub async fn archive_preview_entry(
+    path: String,
+    entry: String,
+    password: Option<String>,
+) -> Result<crate::extras::ArchiveEntryPreview, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::extras::archive_preview_entry(&path, &entry, password.as_deref())
+    })
+    .await
+    .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub fn list_share_services(paths: Vec<String>) -> Result<Vec<String>, AppError> {
+    platform::list_share_services(&paths)
+}
+
+#[tauri::command]
+pub fn share_with_service(paths: Vec<String>, index: usize) -> Result<(), AppError> {
+    platform::share_with_service(&paths, index)
+}
+
+#[tauri::command]
+pub async fn set_default_app(file: String, app_path: String) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || platform::set_default_app(&file, &app_path))
+        .await
+        .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub fn take_service_paths() -> Vec<String> {
+    platform::take_service_paths()
+}
+
+#[tauri::command]
+pub fn set_recent_files(
+    app: AppHandle,
+    language: String,
+    files: Vec<String>,
+) -> Result<(), AppError> {
+    crate::menu::set_recent_files(&app, &language, &files)
+        .map_err(|e| AppError::new("IO_ERROR", e))
 }

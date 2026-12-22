@@ -71,6 +71,7 @@ export interface TabState {
   searchResults: SearchHit[];
   searchId: string | null;
   searchDone: boolean;
+  pinned: boolean;
 }
 
 let tabSeq = 1;
@@ -107,6 +108,7 @@ function createFsSetup(isSecondary: boolean) {
   const trashEntries = ref<TrashEntry[]>([]);
   const clipboardInfo = ref<ClipboardFiles>({ paths: [], cut: false });
   const historyStatus = ref<HistoryStatus>({ canUndo: false, canRedo: false });
+  const closedTabs: { path: string; pinned: boolean }[] = [];
   // 跟踪修饰键状态，避免个别 WebView 在鼠标事件上没有正确带上 metaKey/ctrlKey
   const heldModifiers = reactive({ meta: false, ctrl: false, shift: false, alt: false });
 
@@ -213,6 +215,7 @@ function createFsSetup(isSecondary: boolean) {
       searchResults: [],
       searchId: null,
       searchDone: false,
+      pinned: false,
     }) as TabState;
   }
 
@@ -336,9 +339,19 @@ function createFsSetup(isSecondary: boolean) {
     return tab;
   }
 
-  function closeTab(id: string) {
+  function rememberClosed(list: TabState[]) {
+    for (const t of list) {
+      if (t.path) closedTabs.push({ path: t.path, pinned: t.pinned });
+    }
+    if (closedTabs.length > 30) closedTabs.splice(0, closedTabs.length - 30);
+  }
+
+  function closeTab(id: string, force = false) {
     const idx = tabs.value.findIndex((t) => t.id === id);
     if (idx < 0) return;
+    const target = tabs.value[idx];
+    if (target.pinned && !force) return;
+    rememberClosed([target]);
     if (tabs.value.length === 1) {
       const nt = makeTab(home.value || '/');
       tabs.value = [nt];
@@ -355,14 +368,19 @@ function createFsSetup(isSecondary: boolean) {
   }
 
   function closeOtherTabs(id: string) {
-    tabs.value = tabs.value.filter((t) => t.id === id);
+    const removed = tabs.value.filter((t) => t.id !== id && !t.pinned);
+    rememberClosed(removed);
+    tabs.value = tabs.value.filter((t) => t.id === id || t.pinned);
     activeTabId.value = id;
   }
 
   function closeTabsLeft(id: string) {
     const idx = tabs.value.findIndex((t) => t.id === id);
     if (idx <= 0) return;
-    tabs.value = tabs.value.slice(idx);
+    const left = tabs.value.slice(0, idx);
+    rememberClosed(left.filter((t) => !t.pinned));
+    const keptPinned = left.filter((t) => t.pinned);
+    tabs.value = [...keptPinned, ...tabs.value.slice(idx)];
     if (!tabs.value.some((t) => t.id === activeTabId.value)) {
       activeTabId.value = tabs.value[0].id;
     }
@@ -371,23 +389,70 @@ function createFsSetup(isSecondary: boolean) {
   function closeTabsRight(id: string) {
     const idx = tabs.value.findIndex((t) => t.id === id);
     if (idx < 0) return;
-    tabs.value = tabs.value.slice(0, idx + 1);
+    const right = tabs.value.slice(idx + 1);
+    rememberClosed(right.filter((t) => !t.pinned));
+    tabs.value = [...tabs.value.slice(0, idx + 1), ...right.filter((t) => t.pinned)];
     if (!tabs.value.some((t) => t.id === activeTabId.value)) {
       activeTabId.value = tabs.value[tabs.value.length - 1].id;
     }
   }
 
   function closeAllTabs() {
-    const nt = makeTab(home.value || '/');
-    tabs.value = [nt];
-    activeTabId.value = nt.id;
-    loadTab(nt, true);
+    const removed = tabs.value.filter((t) => !t.pinned);
+    rememberClosed(removed);
+    const pinned = tabs.value.filter((t) => t.pinned);
+    if (pinned.length) {
+      tabs.value = pinned;
+      activeTabId.value = pinned[0].id;
+    } else {
+      const nt = makeTab(home.value || '/');
+      tabs.value = [nt];
+      activeTabId.value = nt.id;
+      loadTab(nt, true);
+    }
+  }
+
+  function togglePinTab(id: string) {
+    const tab = tabs.value.find((t) => t.id === id);
+    if (!tab) return;
+    tab.pinned = !tab.pinned;
+    // 固定标签页排在前面，取消固定后恢复普通顺序末尾
+    tabs.value = [...tabs.value.filter((t) => t.pinned), ...tabs.value.filter((t) => !t.pinned)];
+  }
+
+  async function reopenClosedTab() {
+    const last = closedTabs.pop();
+    if (!last) {
+      message.info('没有可重新打开的标签页');
+      return;
+    }
+    const tab = await newTab(last.path);
+    if (last.pinned && tab) {
+      tab.pinned = true;
+      tabs.value = [...tabs.value.filter((t) => t.pinned), ...tabs.value.filter((t) => !t.pinned)];
+    }
   }
 
   async function duplicateTab(id: string) {
     const tab = tabs.value.find((t) => t.id === id);
     if (!tab) return;
     await newTab(tab.path);
+  }
+
+  function moveTab(id: string, targetIndex: number) {
+    const tab = tabs.value.find((t) => t.id === id);
+    if (!tab) return;
+    const from = tabs.value.findIndex((t) => t.id === id);
+    const remaining = tabs.value.filter((_, i) => i !== from);
+    let insert = Math.max(0, Math.min(targetIndex, tabs.value.length));
+    if (insert > from) insert -= 1;
+    const pinnedCount = remaining.filter((t) => t.pinned).length;
+    if (tab.pinned) insert = Math.min(insert, pinnedCount);
+    else insert = Math.max(insert, pinnedCount);
+    insert = Math.max(0, Math.min(insert, remaining.length));
+    const next = [...remaining];
+    next.splice(insert, 0, tab);
+    tabs.value = next;
   }
 
   function switchTab(id: string) {
@@ -1058,20 +1123,25 @@ function createFsSetup(isSecondary: boolean) {
     tab.anchor = null;
   }
 
-  async function handleExternalDrop(paths: string[], targetDir?: string) {
+  async function handleExternalDrop(
+    paths: string[],
+    targetDir?: string,
+    op: 'copy' | 'move' = 'copy'
+  ) {
     const tab = activeTab.value;
     if (!tab || tab.path === TRASH_PATH) return;
     const dest = targetDir || tab.path;
     const valid = paths.filter((p) => p && p !== dest);
     if (!valid.length) return;
-    await startTransferOp('copy', valid, dest);
+    await startTransferOp(op, valid, dest);
   }
 
-  async function openNewWindow() {
+  async function openNewWindow(path?: string) {
     try {
       const label = `win-${Date.now()}`;
+      const url = path ? `/?path=${encodeURIComponent(path)}` : '/';
       const w = new WebviewWindow(label, {
-        url: '/',
+        url,
         title: 'WinFile',
         width: 1100,
         height: 720,
@@ -1104,6 +1174,9 @@ function createFsSetup(isSecondary: boolean) {
         break;
       case 'tabList':
         ui.triggerTabList();
+        break;
+      case 'reopenClosedTab':
+        reopenClosedTab();
         break;
       case 'newWindow':
         openNewWindow();
@@ -1279,7 +1352,7 @@ function createFsSetup(isSecondary: boolean) {
         bounds = undefined;
       }
       const state: WindowState = {
-        tabs: tabs.value.map((t) => ({ path: t.path })),
+        tabs: tabs.value.map((t) => ({ path: t.path, pinned: t.pinned })),
         activeIndex: Math.max(
           0,
           tabs.value.findIndex((t) => t.id === activeTabId.value)
@@ -1446,14 +1519,22 @@ function createFsSetup(isSecondary: boolean) {
       }
     }
 
-    const restoredPaths =
+    let queryPath = '';
+    try {
+      queryPath = new URLSearchParams(window.location.search).get('path') || '';
+    } catch {
+      queryPath = '';
+    }
+    const restoredTabs: { path: string; pinned?: boolean }[] =
       mine && Array.isArray(mine.tabs) && mine.tabs.length > 0
-        ? mine.tabs.map((t) => t.path).filter(Boolean)
-        : [home.value];
-    for (const p of restoredPaths) {
-      const t = makeTab(p);
+        ? mine.tabs.filter((t) => t && t.path)
+        : [{ path: queryPath || home.value }];
+    for (const rt of restoredTabs) {
+      const t = makeTab(rt.path);
+      if (rt.pinned) t.pinned = true;
       tabs.value.push(t);
     }
+    tabs.value = [...tabs.value.filter((t) => t.pinned), ...tabs.value.filter((t) => !t.pinned)];
     const activeIdx =
       mine && typeof mine.activeIndex === 'number'
         ? Math.min(Math.max(0, mine.activeIndex), tabs.value.length - 1)
@@ -1487,7 +1568,7 @@ function createFsSetup(isSecondary: boolean) {
 
     // 状态持久化
     watch(
-      [() => tabs.value.map((t) => t.path), activeTabId],
+      [() => tabs.value.map((t) => `${t.path}|${t.pinned ? 1 : 0}`), activeTabId],
       () => scheduleSave()
     );
     try {
@@ -1546,8 +1627,11 @@ function createFsSetup(isSecondary: boolean) {
     closeTabsLeft,
     closeTabsRight,
     closeAllTabs,
+    togglePinTab,
+    reopenClosedTab,
     duplicateTab,
     switchTab,
+    moveTab,
     nextTab,
     prevTab,
     openNewWindow,

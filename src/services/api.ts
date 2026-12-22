@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import type {
   AppItem,
   ArchiveEntry,
@@ -40,6 +40,7 @@ export const api = {
     sources: string[];
     dest: string;
     decisions: Record<string, string>;
+    speedLimitMb?: number;
   }) => invoke<string>('start_transfer', { req }),
   pauseTask: (taskId: string, pause: boolean) =>
     invoke<void>('pause_task', { taskId, pause }),
@@ -101,10 +102,16 @@ export const api = {
         name: options.name || null,
       },
     }),
-  archiveAddFiles: (path: string, files: string[]) =>
-    invoke<void>('archive_add_files', { path, files }),
-  archiveRemoveEntries: (path: string, names: string[]) =>
-    invoke<void>('archive_remove_entries', { path, names }),
+  archiveAddFiles: (path: string, files: string[], password?: string) =>
+    invoke<void>('archive_add_files', { path, files, password: password || null }),
+  archiveRemoveEntries: (path: string, names: string[], password?: string) =>
+    invoke<void>('archive_remove_entries', { path, names, password: password || null }),
+  archivePreviewEntry: (path: string, entry: string, password?: string) =>
+    invoke<import('../types').ArchiveEntryPreview>('archive_preview_entry', {
+      path,
+      entry,
+      password: password || null,
+    }),
   openUrl: (url: string) => invoke<void>('open_url', { url }),
   setFileTags: (path: string, tags: string[]) =>
     invoke<void>('set_file_tags', { path, tags }),
@@ -137,6 +144,25 @@ export const api = {
   saveWindowState: (label: string, value: unknown) =>
     invoke<void>('save_window_state', { label, value }),
   removeWindowState: (label: string) => invoke<void>('remove_window_state', { label }),
+  pathsSameVolume: (sources: string[], dest: string) =>
+    invoke<boolean>('paths_same_volume', { sources, dest }),
+  readHexPreview: (path: string, maxBytes?: number) =>
+    invoke<import('../types').HexPreview>('read_hex_preview', { path, maxBytes: maxBytes ?? null }),
+  readOfficePreview: (path: string) =>
+    invoke<import('../types').OfficePreview>('read_office_preview', { path }),
+  mediaMetadata: (path: string) =>
+    invoke<import('../types').MetaItem[]>('media_metadata', { path }),
+  writeTextFile: (path: string, content: string) =>
+    invoke<void>('write_text_file', { path, content }),
+  listShareServices: (paths: string[]) =>
+    invoke<string[]>('list_share_services', { paths }),
+  shareWithService: (paths: string[], index: number) =>
+    invoke<void>('share_with_service', { paths, index }),
+  setDefaultApp: (file: string, appPath: string) =>
+    invoke<void>('set_default_app', { file, appPath }),
+  takeServicePaths: () => invoke<string[]>('take_service_paths'),
+  setRecentFiles: (language: string, files: string[]) =>
+    invoke<void>('set_recent_files', { language, files }),
 };
 
 export async function pickDirectory(title = '选择文件夹'): Promise<string | null> {
@@ -189,4 +215,17 @@ export async function pickFiles(title = '选择文件'): Promise<string[]> {
 
 export function fileAssetUrl(path: string): string {
   return convertFileSrc(path);
+}
+
+export async function pickSavePath(
+  title: string,
+  defaultPath: string,
+  filters?: { name: string; extensions: string[] }[]
+): Promise<string | null> {
+  try {
+    const res = await saveDialog({ title, defaultPath, filters });
+    return typeof res === 'string' ? res : null;
+  } catch {
+    return null;
+  }
 }
