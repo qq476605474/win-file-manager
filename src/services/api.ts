@@ -163,6 +163,29 @@ export const api = {
   takeServicePaths: () => invoke<string[]>('take_service_paths'),
   setRecentFiles: (language: string, files: string[]) =>
     invoke<void>('set_recent_files', { language, files }),
+  remoteListConnections: () =>
+    invoke<import('../types').RemoteConnection[]>('remote_list_connections'),
+  remoteSaveConnection: (input: import('../types').RemoteConnectionInput) =>
+    invoke<import('../types').RemoteConnection>('remote_save_connection', { input }),
+  remoteDeleteConnection: (id: string) =>
+    invoke<void>('remote_delete_connection', { id }),
+  remoteDuplicateConnection: (id: string) =>
+    invoke<import('../types').RemoteConnection>('remote_duplicate_connection', { id }),
+  remoteTestConnection: (id: string) => invoke<string>('remote_test_connection', { id }),
+  remoteListDir: (id: string, path: string) =>
+    invoke<import('../types').RemoteEntry[]>('remote_list_dir', { id, path }),
+  remoteCreateDir: (id: string, parent: string, name: string) =>
+    invoke<void>('remote_create_dir', { id, parent, name }),
+  remoteRename: (id: string, path: string, newName: string) =>
+    invoke<void>('remote_rename', { id, path, newName }),
+  remoteDelete: (id: string, paths: string[]) =>
+    invoke<void>('remote_delete', { id, paths }),
+  remoteUpload: (id: string, localPaths: string[], destPath: string) =>
+    invoke<void>('remote_upload', { id, localPaths, destPath }),
+  remoteDownload: (id: string, remotePaths: string[], localDir: string) =>
+    invoke<void>('remote_download', { id, remotePaths, localDir }),
+  remoteFetchTemp: (id: string, path: string) =>
+    invoke<string>('remote_fetch_temp', { id, path }),
 };
 
 export async function pickDirectory(title = '选择文件夹'): Promise<string | null> {

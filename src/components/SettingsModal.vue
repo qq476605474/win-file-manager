@@ -125,6 +125,7 @@
             <n-checkbox v-model:checked="s.sidebarShowLocations">位置</n-checkbox>
             <n-checkbox v-model:checked="s.sidebarShowTree">目录树</n-checkbox>
             <n-checkbox v-model:checked="s.sidebarShowDisks">磁盘</n-checkbox>
+            <n-checkbox v-model:checked="s.sidebarShowRemote">远程</n-checkbox>
           </n-space>
         </n-form-item>
         <n-form-item label="快速访问">

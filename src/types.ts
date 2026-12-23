@@ -239,6 +239,7 @@ export interface Settings {
   sidebarShowLocations: boolean;
   sidebarShowTree: boolean;
   sidebarShowDisks: boolean;
+  sidebarShowRemote: boolean;
   sidebarGroups: SidebarGroup[];
   statusShowCount: boolean;
   statusShowSelected: boolean;
@@ -341,4 +342,50 @@ export interface ArchiveEntryPreview {
   kind: string;
   content: string | null;
   dataUrl: string | null;
+}
+
+export interface RemoteConnection {
+  id: string;
+  name: string;
+  protocol: 'sftp' | 'ftp' | 'ftps' | 'smb' | 'rsync';
+  host: string;
+  port: number;
+  username: string;
+  hasPassword: boolean;
+  share: string;
+  root: string;
+  timeoutSeconds: number;
+  proxyType: string;
+  proxyHost: string;
+  proxyPort: number;
+  proxyUsername: string;
+  hasProxyPassword: boolean;
+}
+
+export interface RemoteConnectionInput {
+  id?: string;
+  name: string;
+  protocol: string;
+  host: string;
+  port?: number;
+  username: string;
+  password?: string;
+  share?: string;
+  root?: string;
+  timeoutSeconds?: number;
+  proxyType?: string;
+  proxyHost?: string;
+  proxyPort?: number;
+  proxyUsername?: string;
+  proxyPassword?: string;
+}
+
+export interface RemoteEntry {
+  name: string;
+  isDir: boolean;
+  isSymlink: boolean;
+  size: number;
+  modified: number;
+  extension: string;
+  readonly: boolean;
 }

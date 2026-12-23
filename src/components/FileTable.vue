@@ -175,7 +175,7 @@ import { useSettingsStore } from '../stores/settings';
 import { useUiStore } from '../stores/ui';
 import { icon, iconComponent } from '../icons';
 import { fitColumnWidths, MIN_COLUMN_WIDTHS } from '../utils/columns';
-import { api, extractError, pickDirectory } from '../services/api';
+import { api, extractError, pickDirectory, pickFiles } from '../services/api';
 import { message } from '../services/feedback';
 import {
   basename,
@@ -188,6 +188,7 @@ import { formatDate, formatSize, iconKey, isArchiveName, isThumbnailable, typeLa
 import { getThumbnail } from '../services/thumbnails';
 import RenameInput from './RenameInput.vue';
 import { promptGroupName } from '../utils/groupDialog';
+import { isRemotePath, parseRemotePath } from '../utils/remote';
 
 const fs = usePaneFs();
 const settingsStore = useSettingsStore();
@@ -1039,6 +1040,35 @@ async function onRowContextMenu(e: MouseEvent, row: RowItem) {
   if (!t.selected.includes(row.path)) fs.selectSingle(row.path);
   if (t.focused !== row.path) t.focused = row.path;
   const selected = [...fs.selectedPaths];
+  if (isRemotePath(t.path)) {
+    const single = selected.length === 1;
+    const options: any[] = [
+      { label: '打开', key: 'open', icon: () => icon('open') },
+      { label: '下载到…', key: 'download', icon: () => icon('download') },
+      ...(row.isDir
+        ? [{ label: '上传文件到此处…', key: 'upload', icon: () => icon('folderOpen') }]
+        : []),
+      { type: 'divider', key: 'rd1' },
+      { label: '重命名', key: 'rename', icon: () => icon('rename'), disabled: !single },
+      { label: '删除', key: 'delete', icon: () => icon('delete') },
+      { type: 'divider', key: 'rd2' },
+      { label: '刷新', key: 'refresh', icon: () => icon('refresh') },
+    ];
+    ui.openContextMenu(e, options, async (key) => {
+      if (key === 'open') await fs.openRow(row);
+      else if (key === 'rename') fs.startRename(row.path);
+      else if (key === 'delete') await fs.deletePaths(selected, true);
+      else if (key === 'refresh') await fs.refresh();
+      else if (key === 'upload' && row.isDir) {
+        const files = await pickFiles('选择要上传的文件');
+        if (files.length) await fs.transferPathsTo(row.path, files, true);
+      } else if (key === 'download') {
+        const dir = await pickDirectory('选择下载到的文件夹');
+        if (dir) await fs.transferPathsTo(dir, selected, true);
+      }
+    });
+    return;
+  }
   const single = selected.length === 1;
   const options: any[] = [
     {
@@ -1304,6 +1334,23 @@ async function copyText(text: string) {
 function onBlankContextMenu(e: MouseEvent) {
   const t = tab.value;
   if (!t || t.path === TRASH_PATH) return;
+  if (isRemotePath(t.path)) {
+    const options = [
+      { label: '新建文件夹', key: 'newfolder', icon: () => icon('folderAdd') },
+      { label: '上传文件…', key: 'upload', icon: () => icon('folderOpen') },
+      { type: 'divider', key: 'd' },
+      { label: '刷新', key: 'refresh', icon: () => icon('refresh') },
+    ];
+    ui.openContextMenu(e, options, async (key) => {
+      if (key === 'newfolder') fs.createFolder();
+      else if (key === 'refresh') await fs.refresh();
+      else if (key === 'upload') {
+        const files = await pickFiles('选择要上传的文件');
+        if (files.length) await fs.transferPathsTo(t.path, files, true);
+      }
+    });
+    return;
+  }
   const s = settingsStore.settings;
   const viewChildren = [
     { label: `${s.viewMode === 'details' ? '✓ ' : ''}详细信息`, key: 'view:details', icon: () => icon('list') },

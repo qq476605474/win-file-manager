@@ -17,6 +17,18 @@
       >
         <n-icon :size="18" :component="iconComponent(it.icon)" />
       </button>
+      <button
+        v-for="c in settingsStore.settings.sidebarShowRemote ? remoteStore.connections : []"
+        :key="'rail-remote-' + c.id"
+        class="rail-btn"
+        :class="{ active: activeRemoteId === c.id }"
+        :title="c.name"
+        :data-drop-path="remoteRootPath(c.id)"
+        @click="fs.navigate(remoteRootPath(c.id))"
+        @contextmenu.prevent="onRemoteContext($event, c)"
+      >
+        <n-icon :size="18" :component="iconComponent('network')" />
+      </button>
     </div>
     <div v-else class="sidebar-inner">
       <div class="sidebar-search">
@@ -52,6 +64,29 @@
             <span class="side-label">{{ it.name }}</span>
           </div>
           <div v-if="!grp.items.length" class="side-empty">空分组</div>
+        </div>
+      </template>
+
+      <template v-if="settingsStore.settings.sidebarShowRemote">
+        <div class="side-section-title side-section-with-action">
+          <span>远程</span>
+          <button class="side-clear" title="管理远程连接" @click="remoteStore.openDialog()">管理</button>
+        </div>
+        <div v-if="!remoteConnections.length" class="side-empty remote-hint" @click="remoteStore.openDialog()">
+          添加远程连接…
+        </div>
+        <div
+          v-for="c in remoteConnections"
+          :key="'remote-' + c.id"
+          class="cloud-item remote-item"
+          :class="{ active: activeRemoteId === c.id }"
+          :data-drop-path="remoteRootPath(c.id)"
+          :title="`${c.protocol}://${c.host}${c.share ? '/' + c.share : ''}${c.root || ''}`"
+          @click="fs.navigate(remoteRootPath(c.id))"
+          @contextmenu.prevent="onRemoteContext($event, c)"
+        >
+          <n-icon :size="15" :component="iconComponent('network')" />
+          <span class="side-label">{{ c.name }}</span>
         </div>
       </template>
 
@@ -176,7 +211,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, ref, type VNodeChild } from 'vue';
+import { computed, h, onMounted, ref, type VNodeChild } from 'vue';
 import {
   NIcon,
   NInput,
@@ -191,16 +226,20 @@ import { api } from '../services/api';
 import { useActiveFs } from '../stores/pane';
 import { useSettingsStore } from '../stores/settings';
 import { useUiStore } from '../stores/ui';
+import { useRemoteStore } from '../stores/remote';
 import { icon, iconComponent } from '../icons';
 import { formatSize, iconKey } from '../utils/format';
 import { basename, TRASH_PATH } from '../utils/path';
 import { isDefaultQuickAccessPlace, placeKey } from '../utils/place';
 import { naturalCompare } from '../utils/sort';
 import { promptGroupName } from '../utils/groupDialog';
+import { parseRemotePath, remoteRootPath } from '../utils/remote';
+import { dialog } from '../services/feedback';
 
 const fs = useActiveFs();
 const settingsStore = useSettingsStore();
 const ui = useUiStore();
+const remoteStore = useRemoteStore();
 
 const isCloudPlace = (p: { icon: string }) => p.icon === 'cloud' || p.icon === 'network';
 
@@ -252,6 +291,54 @@ const visibleGroups = computed(() => {
       return g.items.length > 0 || g.name.toLowerCase().includes(q.value);
     });
 });
+
+const remoteConnections = computed(() =>
+  remoteStore.connections.filter((c) => matchesSide(c.name, c.host))
+);
+
+const activeRemoteId = computed(() => {
+  const p = fs.activeTab?.path || '';
+  return parseRemotePath(p)?.connectionId || null;
+});
+
+function onRemoteContext(e: MouseEvent, c: import('../types').RemoteConnection) {
+  const options = [
+    { label: '打开', key: 'open' },
+    { label: '编辑连接', key: 'edit' },
+    { label: '测试连接', key: 'test' },
+    { type: 'divider', key: 'd' },
+    { label: '删除连接', key: 'delete' },
+  ];
+  ui.openContextMenu(e, options, async (key) => {
+    if (key === 'open') fs.navigate(remoteRootPath(c.id));
+    else if (key === 'edit') remoteStore.openEditor('edit', c);
+    else if (key === 'test') {
+      try {
+        const res = await remoteStore.test(c.id);
+        dialog.success({ title: '连接成功', content: `${c.name}：${res}` });
+      } catch (err) {
+        dialog.error({
+          title: '连接失败',
+          content: String((err as { message?: string })?.message || err),
+        });
+      }
+    } else if (key === 'delete') {
+      dialog.warning({
+        title: '删除远程连接',
+        content: `确定删除远程连接“${c.name}”吗？`,
+        positiveText: '删除',
+        negativeText: '取消',
+        onPositiveClick: async () => {
+          try {
+            await remoteStore.remove(c.id);
+          } catch (err) {
+            dialog.error({ title: '删除失败', content: String((err as { message?: string })?.message || err) });
+          }
+        },
+      });
+    }
+  });
+}
 
 function onGroupContext(e: MouseEvent, groupId: string) {
   const options = [
@@ -467,6 +554,10 @@ function onRecentContext(e: MouseEvent, path: string, kind: 'path' | 'file') {
     else if (key === 'clear') clearRecent(kind === 'path' ? 'paths' : 'files');
   });
 }
+
+onMounted(() => {
+  void remoteStore.ensureLoaded();
+});
 
 function capacity(v: Volume): number {
   if (!v.total) return 0;

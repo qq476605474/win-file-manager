@@ -122,7 +122,7 @@ import { useUpdater } from '../lib/updater';
 
 const ui = useUiStore();
 const updater = useUpdater();
-const version = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.2.0';
+const version = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.3.0';
 
 const updateStatusText = computed(() => {
   const phase = updater.phase.value;

@@ -118,6 +118,7 @@ let trashJournal: any[] = [
 
 let clipboardState: { paths: string[]; cut: boolean } = { paths: [], cut: false };
 let settingsCache: any = null;
+  let mockRemoteConnections: any[] = [];
 const callbacks = new Map<number, (data: any) => void>();
 const listenersByEvent = new Map<string, Set<number>>();
 let cbSeq = 1;
@@ -739,8 +740,78 @@ async function invoke(cmd: string, args: any = {}): Promise<any> {
       return null;
     case 'take_service_paths':
       return [];
+    case 'remote_list_connections':
+      return mockRemoteConnections;
+    case 'remote_save_connection': {
+      const input = args.input || {};
+      const exists = mockRemoteConnections.find(
+        (c) => (input.id && c.id === input.id) || (!input.id && c.name === input.name)
+      );
+      const saved = {
+        id: exists?.id || `rc-${Date.now()}`,
+        name: String(input.name || ''),
+        protocol: String(input.protocol || 'sftp'),
+        host: String(input.host || ''),
+        port: Number(input.port || 0),
+        username: String(input.username || ''),
+        hasPassword: !!(input.password || exists?.hasPassword),
+        share: String(input.share || ''),
+        root: String(input.root || ''),
+        timeoutSeconds: Number(input.timeoutSeconds || 15),
+        proxyType: String(input.proxyType || 'none'),
+        proxyHost: String(input.proxyHost || ''),
+        proxyPort: Number(input.proxyPort || 0),
+        proxyUsername: String(input.proxyUsername || ''),
+        hasProxyPassword: !!(input.proxyPassword || exists?.hasProxyPassword),
+      };
+      if (exists) Object.assign(exists, saved);
+      else mockRemoteConnections.push(saved);
+      return saved;
+    }
+    case 'remote_delete_connection':
+      mockRemoteConnections = mockRemoteConnections.filter((c) => c.id !== args.id);
+      return null;
+    case 'remote_duplicate_connection': {
+      const src = mockRemoteConnections.find((c) => c.id === args.id);
+      if (!src) throw { code: 'NOT_FOUND', message: '远程连接不存在' };
+      const copy = {
+        ...src,
+        id: `rc-${Date.now()}`,
+        name: `${src.name} 副本`,
+      };
+      mockRemoteConnections.push(copy);
+      return copy;
+    }
+    case 'remote_test_connection':
+      return '2 个条目';
+    case 'remote_list_dir': {
+      const rel = String(args.path || '/');
+      const connId = String(args.id || '');
+      const base = `remote://${connId}${rel === '/' ? '' : rel}`;
+      if (rel === '/') {
+        return [
+          { name: 'docs', isDir: true, isSymlink: false, size: 0, modified: Date.now() - 3600_000, extension: '', readonly: false },
+          { name: 'hello.txt', isDir: false, isSymlink: false, size: 31, modified: Date.now() - 7200_000, extension: 'txt', readonly: false },
+        ];
+      }
+      if (rel === '/docs') {
+        return [
+          { name: 'note.md', isDir: false, isSymlink: false, size: 120, modified: Date.now() - 86400_000, extension: 'md', readonly: false },
+        ];
+      }
+      void base;
+      return [];
+    }
+    case 'remote_create_dir':
+    case 'remote_rename':
+    case 'remote_delete':
+    case 'remote_upload':
+    case 'remote_download':
+      return null;
+    case 'remote_fetch_temp':
+      return `/tmp/remote-mock-${String(args.path || '').split('/').pop()}`;
     case 'plugin:app|version':
-      return '0.2.0';
+      return '0.3.0';
     default:
       console.warn('[mock tauri] unhandled command:', cmd, args);
       return null;

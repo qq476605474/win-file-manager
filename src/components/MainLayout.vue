@@ -61,6 +61,8 @@
     <ShareDialog />
     <BatchAttributesDialog />
     <ChecksumDialog />
+    <RemoteConnectionsDialog />
+    <RemoteConnectionEditDialog />
     <CustomShortcutsDialog />
 
     <n-dropdown
@@ -88,6 +90,7 @@ import { getActiveFs, useActiveFs } from '../stores/pane';
 import { useUiStore } from '../stores/ui';
 import { useSettingsStore } from '../stores/settings';
 import { parentPath, TRASH_PATH } from '../utils/path';
+import { isRemotePath } from '../utils/remote';
 import CommandBar from './CommandBar.vue';
 import RibbonBar from './RibbonBar.vue';
 import Sidebar from './Sidebar.vue';
@@ -112,6 +115,8 @@ import CustomShortcutsDialog from './CustomShortcutsDialog.vue';
 import ShareDialog from './ShareDialog.vue';
 import BatchAttributesDialog from './BatchAttributesDialog.vue';
 import ChecksumDialog from './ChecksumDialog.vue';
+import RemoteConnectionsDialog from './RemoteConnectionsDialog.vue';
+import RemoteConnectionEditDialog from './RemoteConnectionEditDialog.vue';
 import { autoCheckForUpdates } from '../lib/updater';
 import { resolveLocale } from '../utils/i18n';
 import { message } from '../services/feedback';
@@ -287,6 +292,7 @@ async function handleExternalPaths(paths: string[]) {
 }
 
 let unlistenExternalPaths: (() => void) | null = null;
+const unlisteners: (() => void)[] = [];
 
 function onDocMouseDown(e: MouseEvent) {
   if (!ui.contextMenu.show) return;
@@ -359,6 +365,10 @@ async function setupExternalDrop() {
         return;
       }
       const dest = targetDir || paneStore.activeTab?.path || '';
+      if (isRemotePath(dest)) {
+        paneStore.handleExternalDrop(paths, targetDir, 'copy');
+        return;
+      }
       api
         .pathsSameVolume(paths, dest)
         .catch(() => false)
@@ -451,6 +461,17 @@ onMounted(async () => {
     // 非 Tauri 环境忽略
   }
   try {
+    unlisteners.push(
+      await listen<{ path: string; pinned?: boolean }>('tab-merge', (ev) => {
+        if (ev.payload?.path) {
+          void fs.mergeIncomingTab(ev.payload.path, !!ev.payload.pinned);
+        }
+      })
+    );
+  } catch {
+    // ignore
+  }
+  try {
     unlistenExternalPaths = await listen<string[]>('open-external-paths', (ev) => {
       void handleExternalPaths(ev.payload || []);
     });
@@ -476,5 +497,6 @@ onBeforeUnmount(() => {
   unlistenDrop?.();
   unlistenMenu?.();
   unlistenExternalPaths?.();
+  unlisteners.forEach((u) => u());
 });
 </script>

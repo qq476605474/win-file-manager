@@ -58,6 +58,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { NDropdown, NIcon } from 'naive-ui';
+import { emitTo } from '@tauri-apps/api/event';
+import { cursorPosition, getAllWindows, getCurrentWindow } from '@tauri-apps/api/window';
 import type { TabState } from '../stores/fs';
 import { usePaneFs } from '../stores/pane';
 import { TRASH_PATH } from '../utils/path';
@@ -189,14 +191,53 @@ function onTabPointerDown(e: PointerEvent, tab: TabState) {
     };
   };
 
-  const onUp = () => {
+  const onUp = async () => {
     const wasDragging = dragging;
     const out = outOfBar;
     const idx = targetIndex;
     cleanup();
     if (!wasDragging) return;
     if (out) {
-      fs.openNewWindow(tab.path);
+      // 优先合并到光标所在的其他 WinFile 窗口；否则拆分为新窗口
+      let merged = false;
+      try {
+        if ('__TAURI_INTERNALS__' in window) {
+          const cp = await cursorPosition();
+          const current = getCurrentWindow();
+          const wins = await getAllWindows();
+          for (const w of wins) {
+            if (w.label === current.label) continue;
+            try {
+              const pos = await w.outerPosition();
+              const size = await w.outerSize();
+              const scale = await w.scaleFactor();
+              // outerPosition / outerSize 与 cursorPosition 均为物理像素
+              void scale;
+              if (
+                cp.x >= pos.x &&
+                cp.x <= pos.x + size.width &&
+                cp.y >= pos.y &&
+                cp.y <= pos.y + size.height
+              ) {
+                await emitTo(w.label, 'tab-merge', {
+                  path: tab.path,
+                  pinned: tab.pinned,
+                });
+                await w.setFocus().catch(() => {});
+                merged = true;
+                break;
+              }
+            } catch {
+              // ignore window geometry failures
+            }
+          }
+        }
+      } catch {
+        // 非 Tauri 环境或获取光标失败时回退为新窗口
+      }
+      if (!merged) {
+        fs.openNewWindow(tab.path);
+      }
       fs.closeTab(tab.id, true);
     } else if (idx >= 0) {
       fs.moveTab(tab.id, idx);

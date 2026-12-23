@@ -5,6 +5,7 @@ mod fs_util;
 mod history;
 mod menu;
 mod platform;
+mod remote;
 mod search;
 mod state;
 mod tools;
@@ -176,6 +177,18 @@ pub fn run() {
             commands::set_default_app,
             commands::take_service_paths,
             commands::set_recent_files,
+            commands::remote_list_connections,
+            commands::remote_save_connection,
+            commands::remote_delete_connection,
+            commands::remote_duplicate_connection,
+            commands::remote_test_connection,
+            commands::remote_list_dir,
+            commands::remote_create_dir,
+            commands::remote_rename,
+            commands::remote_delete,
+            commands::remote_upload,
+            commands::remote_download,
+            commands::remote_fetch_temp,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1131,3 +1131,142 @@ pub fn set_recent_files(
     crate::menu::set_recent_files(&app, &language, &files)
         .map_err(|e| AppError::new("IO_ERROR", e))
 }
+
+/* ---------------- 远程文件管理 ---------------- */
+
+#[tauri::command]
+pub fn remote_list_connections(
+    state: State<'_, AppState>,
+) -> Vec<crate::remote::RemoteConnectionPublic> {
+    crate::remote::list_connections(&state.data_dir)
+}
+
+#[tauri::command]
+pub fn remote_save_connection(
+    state: State<'_, AppState>,
+    input: crate::remote::RemoteConnectionInput,
+) -> Result<crate::remote::RemoteConnectionPublic, AppError> {
+    crate::remote::save_connection(&state.data_dir, input)
+}
+
+#[tauri::command]
+pub fn remote_delete_connection(state: State<'_, AppState>, id: String) -> Result<(), AppError> {
+    crate::remote::delete_connection(&state.data_dir, &id)
+}
+
+#[tauri::command]
+pub fn remote_duplicate_connection(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<crate::remote::RemoteConnectionPublic, AppError> {
+    crate::remote::duplicate_connection(&state.data_dir, &id)
+}
+
+#[tauri::command]
+pub async fn remote_test_connection(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<String, AppError> {
+    let data_dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::remote::test_connection(&data_dir, &id))
+        .await
+        .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn remote_list_dir(
+    state: State<'_, AppState>,
+    id: String,
+    path: String,
+) -> Result<Vec<crate::remote::RemoteEntry>, AppError> {
+    let data_dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::remote::list_dir(&data_dir, &id, &path))
+        .await
+        .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn remote_create_dir(
+    state: State<'_, AppState>,
+    id: String,
+    parent: String,
+    name: String,
+) -> Result<(), AppError> {
+    let data_dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::remote::create_dir(&data_dir, &id, &parent, &name)
+    })
+    .await
+    .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn remote_rename(
+    state: State<'_, AppState>,
+    id: String,
+    path: String,
+    new_name: String,
+) -> Result<(), AppError> {
+    let data_dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::remote::rename(&data_dir, &id, &path, &new_name)
+    })
+    .await
+    .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn remote_delete(
+    state: State<'_, AppState>,
+    id: String,
+    paths: Vec<String>,
+) -> Result<(), AppError> {
+    let data_dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::remote::delete(&data_dir, &id, &paths))
+        .await
+        .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn remote_upload(
+    state: State<'_, AppState>,
+    id: String,
+    local_paths: Vec<String>,
+    dest_path: String,
+) -> Result<(), AppError> {
+    let data_dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::remote::upload(&data_dir, &id, &local_paths, &dest_path)
+    })
+    .await
+    .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn remote_download(
+    state: State<'_, AppState>,
+    id: String,
+    remote_paths: Vec<String>,
+    local_dir: String,
+) -> Result<(), AppError> {
+    let data_dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::remote::download(&data_dir, &id, &remote_paths, &local_dir)
+    })
+    .await
+    .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn remote_fetch_temp(
+    state: State<'_, AppState>,
+    id: String,
+    path: String,
+) -> Result<String, AppError> {
+    let data_dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::remote::fetch_temp(&data_dir, &id, &path)
+    })
+    .await
+    .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}

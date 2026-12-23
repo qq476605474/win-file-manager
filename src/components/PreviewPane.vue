@@ -20,6 +20,13 @@
         </div>
 
         <div class="preview-content">
+          <template v-if="fetchLoading">
+            <div class="preview-status"><n-spin size="small" /> 正在读取远程文件…</div>
+          </template>
+          <template v-else-if="fetchError">
+            <div class="preview-status">{{ fetchError }}</div>
+          </template>
+          <template v-else>
           <template v-if="row.isDir">
             <div class="preview-generic">
               <n-icon :size="64" :component="iconComponent('folder')" class="ico-folder" />
@@ -123,6 +130,7 @@
               <n-button size="small" @click="fs.quickLook(row.path)">快速预览 (空格)</n-button>
             </div>
           </template>
+          </template>
         </div>
 
         <div v-if="metaItems.length" class="preview-meta-section">
@@ -148,6 +156,7 @@ import { useSettingsStore } from '../stores/settings';
 import { iconComponent } from '../icons';
 import { formatDate, formatSize, iconKey, typeLabel } from '../utils/format';
 import { TRASH_PATH } from '../utils/path';
+import { isRemotePath, parseRemotePath } from '../utils/remote';
 
 const fs = useActiveFs();
 const settingsStore = useSettingsStore();
@@ -197,10 +206,22 @@ const kind = computed(() => {
   return 'hex';
 });
 
+// 远程文件先下载到缓存，再按本地文件预览
+const localFetched = ref('');
+const fetchLoading = ref(false);
+const fetchError = ref('');
+let fetchToken = 0;
+
+const effectivePath = computed(() => {
+  const r = row.value;
+  if (!r) return '';
+  return isRemotePath(r.path) ? localFetched.value : r.path;
+});
+
 const assetUrl = computed(() => {
-  if (!row.value) return '';
+  if (!effectivePath.value) return '';
   try {
-    return fileAssetUrl(row.value.path);
+    return fileAssetUrl(effectivePath.value);
   } catch {
     return '';
   }
@@ -261,7 +282,7 @@ async function loadText(path: string) {
 
 watch(
   () => [row.value?.path || '', kind.value] as const,
-  ([path, k]) => {
+  async ([path, k]) => {
     zoom.value = 1;
     rotate.value = 0;
     textToken++;
@@ -278,12 +299,38 @@ watch(
     hexContent.value = '';
     hexTruncated.value = false;
     metaItems.value = [];
+    localFetched.value = '';
+    fetchLoading.value = false;
+    fetchError.value = '';
     if (!row.value || !path) return;
-    if (k === 'text' || k === 'markdown') loadText(path);
-    else if (k === 'office') loadOffice(path);
-    else if (k === 'hex') loadHex(path);
-    else if (k === 'font' && assetUrl.value) loadFont(assetUrl.value);
-    loadMeta(path, k);
+    if (row.value.isDir) return;
+    const token = ++fetchToken;
+    let target = path;
+    if (isRemotePath(path)) {
+      const rp = parseRemotePath(path);
+      if (!rp) {
+        fetchError.value = '无效的远程路径';
+        return;
+      }
+      fetchLoading.value = true;
+      try {
+        target = await api.remoteFetchTemp(rp.connectionId, rp.path);
+        if (token !== fetchToken) return;
+        localFetched.value = target;
+      } catch (e) {
+        if (token !== fetchToken) return;
+        fetchError.value = extractError(e);
+        fetchLoading.value = false;
+        return;
+      }
+      if (token !== fetchToken) return;
+      fetchLoading.value = false;
+    }
+    if (k === 'text' || k === 'markdown') loadText(target);
+    else if (k === 'office') loadOffice(target);
+    else if (k === 'hex') loadHex(target);
+    else if (k === 'font') loadFont(fileAssetUrl(target));
+    loadMeta(target, k);
   }
 );
 

@@ -1,6 +1,6 @@
 [package]
 name = "file-manager"
-version = "0.2.0"
+version = "0.3.0"
 description = "Windows 风格文件管理器（macOS 优先，跨平台预留）"
 authors = ["zengjiangfeng"]
 edition = "2021"
@@ -34,6 +34,13 @@ sha1 = "0.10"
 xattr = "1"
 plist = "1"
 filetime = "0.2"
+ssh2 = "0.9"
+suppaftp = { version = "12", features = ["native-tls"] }
+smb = "0.13"
+futures-util = "0.3"
+native-tls = "0.2"
+async-recursion = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "fs", "net", "time"] }
 
 
 [target.'cfg(target_os = "macos")'.dependencies]

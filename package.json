@@ -1,6 +1,6 @@
 {
   "name": "win-file-manager",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Windows 风格文件管理器（macOS 优先，跨平台预留）",

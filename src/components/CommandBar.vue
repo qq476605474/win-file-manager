@@ -270,6 +270,7 @@ import {
 import { useActiveFs } from '../stores/pane';
 import { useSettingsStore } from '../stores/settings';
 import { useUiStore } from '../stores/ui';
+import { useRemoteStore } from '../stores/remote';
 import { icon, iconComponent } from '../icons';
 import { TRASH_PATH } from '../utils/path';
 import type {
@@ -285,6 +286,7 @@ import { isValidRegex } from '../utils/filter';
 const fs = useActiveFs();
 const settingsStore = useSettingsStore();
 const ui = useUiStore();
+const remoteStore = useRemoteStore();
 
 const isTrash = computed(() => fs.activeTab?.path === TRASH_PATH);
 const hasSelection = computed(() => fs.selectedPaths.length > 0);
@@ -431,6 +433,7 @@ const toolsOptions = computed(() => [
   { label: '批量重命名…', key: 'batchrename', disabled: fs.selectedPaths.length < 2 },
   { label: '批量修改属性…', key: 'batchattrs', disabled: fs.selectedPaths.length === 0 },
   { label: '校验清单…', key: 'checksum' },
+  { label: '远程连接…', key: 'remote' },
   { label: '共享…', key: 'share', disabled: fs.selectedPaths.length === 0 },
   { label: '压缩为 ZIP', key: 'compress', disabled: fs.selectedPaths.length === 0 },
   { label: '压缩为…（7Z / 加密 / 分卷）', key: 'compress_adv', disabled: fs.selectedPaths.length === 0 },
@@ -462,6 +465,7 @@ function onToolsSelect(key: string) {
     ).map((r) => r.path);
     ui.openChecksum(paths, baseDir);
   } else if (key === 'share') ui.openShare(fs.selectedPaths);
+  else if (key === 'remote') remoteStore.openDialog();
   else if (key === 'compress') fs.compressPaths(fs.selectedPaths);
   else if (key === 'compress_adv') ui.openCompress(fs.selectedPaths);
   else if (key === 'history') {

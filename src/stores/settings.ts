@@ -45,6 +45,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sidebarShowLocations: true,
   sidebarShowTree: true,
   sidebarShowDisks: true,
+  sidebarShowRemote: true,
   sidebarGroups: [],
   statusShowCount: true,
   statusShowSelected: true,
@@ -150,6 +151,7 @@ export const useSettingsStore = defineStore('settings', () => {
           sidebarShowLocations: raw.sidebarShowLocations !== false,
           sidebarShowTree: raw.sidebarShowTree !== false,
           sidebarShowDisks: raw.sidebarShowDisks !== false,
+          sidebarShowRemote: raw.sidebarShowRemote !== false,
           sidebarGroups: Array.isArray(raw.sidebarGroups)
             ? raw.sidebarGroups
                 .filter(

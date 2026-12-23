@@ -25,6 +25,7 @@ import { dialog, message } from '../services/feedback';
 import { useSettingsStore } from './settings';
 import { useTransferStore } from './transfer';
 import { useUiStore } from './ui';
+import { useRemoteStore } from './remote';
 import {
   basename,
   joinPath,
@@ -39,6 +40,14 @@ import {
   sortEntries,
   sortSearchHits,
 } from '../utils/sort';
+import {
+  isRemotePath,
+  makeRemotePath,
+  parseRemotePath,
+  remoteJoin,
+  remoteParentPath,
+  remoteRootPath,
+} from '../utils/remote';
 import {
   computeSelection,
   moveFocus,
@@ -189,7 +198,9 @@ function createFsSetup(isSecondary: boolean) {
   });
   const canGoUp = computed(() => {
     const tab = activeTab.value;
-    return !!tab && tab.path !== TRASH_PATH && tab.path !== SHARED_PATH && tab.path !== '/';
+    if (!tab || tab.path === TRASH_PATH || tab.path === SHARED_PATH || tab.path === '/') return false;
+    if (isRemotePath(tab.path)) return !!remoteParentPath(tab.path);
+    return true;
   });
 
   function makeTab(path: string): TabState {
@@ -251,7 +262,7 @@ function createFsSetup(isSecondary: boolean) {
   }
 
   function recordRecentPath(path: string) {
-    if (!path || path.endsWith('://')) return;
+    if (!path || path.endsWith('://') || isRemotePath(path)) return;
     const st = useSettingsStore().settings;
     if (st.recentEnabled === false) return;
     st.recentPaths = addRecent(st.recentPaths || [], path, 12);
@@ -267,6 +278,13 @@ function createFsSetup(isSecondary: boolean) {
   async function openRecentFile(path: string) {
     recordRecentFile(path);
     try {
+      if (isRemotePath(path)) {
+        const rp = parseRemotePath(path);
+        if (!rp) return;
+        const local = await api.remoteFetchTemp(rp.connectionId, rp.path);
+        await api.openPath(local);
+        return;
+      }
       await api.openPath(path);
     } catch (e) {
       message.error(extractError(e));
@@ -286,6 +304,50 @@ function createFsSetup(isSecondary: boolean) {
         tab.breadcrumb = [{ name: '共享', path: SHARED_PATH }];
         tab.title = '共享';
         tab.entries = await api.listShared();
+      } else if (isRemotePath(tab.path)) {
+        const rp = parseRemotePath(tab.path);
+        if (!rp) throw new Error('无效的远程路径');
+        const remoteStore = useRemoteStore();
+        await remoteStore.ensureLoaded();
+        const conn = remoteStore.byId.get(rp.connectionId);
+        const connName = conn?.name || `远程 (${rp.connectionId})`;
+        const normalized = makeRemotePath(rp.connectionId, rp.path);
+        tab.path = normalized;
+        if (tab.history[tab.histIndex] !== normalized) {
+          tab.history[tab.histIndex] = normalized;
+        }
+        // 先设置面包屑与标题，再发起网络请求：即使连接失败或很慢，标签页也不会显示内部 ID
+        const crumbs: Crumb[] = [{ name: connName, path: remoteRootPath(rp.connectionId) }];
+        const segs = rp.path.split('/').filter(Boolean);
+        let acc = '';
+        for (const seg of segs) {
+          acc += '/' + seg;
+          crumbs.push({
+            name: seg,
+            path: makeRemotePath(rp.connectionId, acc),
+          });
+        }
+        tab.breadcrumb = crumbs;
+        const subName = segs.length ? segs[segs.length - 1] : '';
+        tab.title = subName ? `${connName} / ${subName}` : connName;
+        // 清空旧目录列表，避免连接失败时仍然显示上一个目录/上一个连接的内容
+        tab.entries = [];
+        tab.selected = [];
+        tab.focused = null;
+        tab.anchor = null;
+        const rawEntries = await api.remoteListDir(rp.connectionId, rp.path);
+        tab.entries = rawEntries.map((e) => ({
+          name: e.name,
+          path: remoteJoin(normalized, e.name),
+          isDir: e.isDir,
+          isSymlink: e.isSymlink,
+          size: e.size,
+          modified: e.modified,
+          created: 0,
+          isHidden: e.name.startsWith('.'),
+          readonly: e.readonly,
+          extension: e.extension,
+        }));
       } else {
         const listing = await api.listDir(tab.path);
         tab.path = listing.path;
@@ -310,6 +372,12 @@ function createFsSetup(isSecondary: boolean) {
       }
     } catch (e) {
       tab.error = extractError(e);
+      if (isRemotePath(tab.path)) {
+        tab.entries = [];
+        tab.selected = [];
+        tab.focused = null;
+        tab.anchor = null;
+      }
       if (errorCode(e) === 'PERMISSION_DENIED') {
         useUiStore().permissionVisible = true;
       }
@@ -329,6 +397,27 @@ function createFsSetup(isSecondary: boolean) {
     await loadTab(tab, false);
   }
 
+  function refreshRemoteTabs() {
+    for (const t of tabs.value) {
+      if (isRemotePath(t.path) && !t.loading && !t.renamingPath) {
+        void loadTab(t, false);
+      }
+    }
+  }
+
+  function notifyRemoteChanged() {
+    window.dispatchEvent(new Event('fm:refresh-all'));
+  }
+
+  function refreshRemoteOnFocus() {
+    const t = activeTab.value;
+    if (t && isRemotePath(t.path) && t.path && !t.loading && !t.renamingPath) {
+      void loadTab(t, false);
+    } else {
+      refreshRemoteTabs();
+    }
+  }
+
   async function newTab(path?: string) {
     const target = path || home.value || (await api.getHome());
     if (!home.value) home.value = await api.getHome();
@@ -337,6 +426,16 @@ function createFsSetup(isSecondary: boolean) {
     activeTabId.value = tab.id;
     await loadTab(tab, true);
     return tab;
+  }
+
+  async function mergeIncomingTab(path: string, pinned = false) {
+    const tab = await newTab(path);
+    if (!tab) return;
+    if (pinned) tab.pinned = true;
+    if (pinned) {
+      tabs.value = [...tabs.value.filter((t) => t.pinned), ...tabs.value.filter((t) => !t.pinned)];
+    }
+    activeTabId.value = tab.id;
   }
 
   function rememberClosed(list: TabState[]) {
@@ -456,7 +555,12 @@ function createFsSetup(isSecondary: boolean) {
   }
 
   function switchTab(id: string) {
-    if (tabs.value.some((t) => t.id === id)) activeTabId.value = id;
+    const tab = tabs.value.find((t) => t.id === id);
+    if (!tab) return;
+    activeTabId.value = id;
+    if (isRemotePath(tab.path) && !tab.loading) {
+      void loadTab(tab, false);
+    }
   }
 
   function nextTab() {
@@ -530,6 +634,11 @@ function createFsSetup(isSecondary: boolean) {
   async function up() {
     const tab = activeTab.value;
     if (!tab || tab.path === TRASH_PATH || tab.path === SHARED_PATH || tab.path === '/') return;
+    if (isRemotePath(tab.path)) {
+      const parent = remoteParentPath(tab.path);
+      if (parent && parent !== tab.path) await navigate(parent);
+      return;
+    }
     await navigate(parentPath(tab.path));
   }
 
@@ -688,6 +797,19 @@ function createFsSetup(isSecondary: boolean) {
     // 先退出编辑态，点击其他位置时后续操作不被阻塞；失败按正常保存失败提示并保留原名
     tab.renamingPath = null;
     try {
+      if (isRemotePath(oldPath)) {
+        const rp = parseRemotePath(oldPath);
+        if (!rp) throw new Error('无效的远程路径');
+        await api.remoteRename(rp.connectionId, rp.path, trimmed);
+        const idx = oldPath.lastIndexOf('/');
+        const newPath = oldPath.slice(0, idx + 1) + trimmed;
+        tab.selected = tab.selected.map((p) => (p === oldPath ? newPath : p));
+        if (tab.focused === oldPath) tab.focused = newPath;
+        if (tab.anchor === oldPath) tab.anchor = newPath;
+        await refresh();
+        notifyRemoteChanged();
+        return;
+      }
       const newPath = await api.renamePath(oldPath, trimmed);
       tab.selected = tab.selected.map((p) => (p === oldPath ? newPath : p));
       if (tab.focused === oldPath) tab.focused = newPath;
@@ -709,6 +831,19 @@ function createFsSetup(isSecondary: boolean) {
     if (!tab || tab.path === TRASH_PATH) return;
     const name = uniqueName(tab.entries.map((e) => e.name), '新建文件夹');
     try {
+      if (isRemotePath(tab.path)) {
+        const rp = parseRemotePath(tab.path);
+        if (!rp) return;
+        await api.remoteCreateDir(rp.connectionId, rp.path, name);
+        await refresh();
+        const p = remoteJoin(tab.path, name);
+        tab.selected = [p];
+        tab.focused = p;
+        tab.anchor = p;
+        tab.renamingPath = p;
+        notifyRemoteChanged();
+        return;
+      }
       const p = await api.createFolder(tab.path, name);
       await refresh();
       tab.selected = [p];
@@ -724,6 +859,10 @@ function createFsSetup(isSecondary: boolean) {
   async function createTextFile() {
     const tab = activeTab.value;
     if (!tab || tab.path === TRASH_PATH) return;
+    if (isRemotePath(tab.path)) {
+      message.info('远程目录暂不支持直接新建文本文档，可使用上传文件');
+      return;
+    }
     const name = uniqueName(tab.entries.map((e) => e.name), '新建文本文档', '.txt');
     try {
       const p = await api.createFile(tab.path, name);
@@ -741,6 +880,10 @@ function createFsSetup(isSecondary: boolean) {
   async function copySelected(cut = false) {
     const paths = getSelectedPaths();
     if (!paths.length) return;
+    if (paths.some((p) => isRemotePath(p))) {
+      message.info('远程文件请使用右键“下载到…”或直接拖拽到本地文件夹');
+      return;
+    }
     try {
       await api.clipboardSetFiles(paths, cut);
       await refreshClipboardState();
@@ -783,6 +926,25 @@ function createFsSetup(isSecondary: boolean) {
       return;
     }
     await refreshClipboardState();
+    if (isRemotePath(target)) {
+      const rp = parseRemotePath(target);
+      if (!rp) return;
+      const local = clip.paths.filter((p) => !isRemotePath(p));
+      if (!local.length) {
+        message.info('没有可上传的本地文件');
+        return;
+      }
+      try {
+        message.info('正在上传到远程目录…');
+        await api.remoteUpload(rp.connectionId, local, rp.path);
+        message.success(`已上传 ${local.length} 个项目`);
+        await refresh();
+        notifyRemoteChanged();
+      } catch (e) {
+        message.error(extractError(e));
+      }
+      return;
+    }
     await startTransferOp(clip.cut ? 'move' : 'copy', clip.paths, target, {
       clearCut: clip.cut,
     });
@@ -791,6 +953,52 @@ function createFsSetup(isSecondary: boolean) {
   async function transferPathsTo(targetDir: string, paths: string[], copy: boolean) {
     const tab = activeTab.value;
     if (!tab || tab.path === TRASH_PATH) return;
+    if (isRemotePath(targetDir)) {
+      const rp = parseRemotePath(targetDir);
+      if (!rp) return;
+      const locals = paths.filter((p) => !isRemotePath(p));
+      if (!locals.length) {
+        message.info('暂不支持远程目录之间的直接复制/移动');
+        return;
+      }
+      try {
+        message.info('正在上传到远程目录…');
+        await api.remoteUpload(rp.connectionId, locals, rp.path);
+        message.success(`已上传 ${locals.length} 个项目`);
+        await refresh();
+        notifyRemoteChanged();
+      } catch (e) {
+        message.error(extractError(e));
+      }
+      return;
+    }
+    const remotePaths = paths.filter((p) => isRemotePath(p));
+    if (remotePaths.length) {
+      if (remotePaths.length !== paths.length) {
+        message.warning('不能同时把本地和远程项目放到一起操作');
+        return;
+      }
+      const groups = new Map<string, string[]>();
+      for (const p of remotePaths) {
+        const rp = parseRemotePath(p);
+        if (!rp) continue;
+        const list = groups.get(rp.connectionId) || [];
+        list.push(rp.path);
+        groups.set(rp.connectionId, list);
+      }
+      try {
+        message.info('正在从远程目录下载…');
+        for (const [connId, rels] of groups) {
+          await api.remoteDownload(connId, rels, targetDir);
+        }
+        message.success(`已下载 ${remotePaths.length} 个项目到 ${targetDir}`);
+        await refresh();
+        notifyRemoteChanged();
+      } catch (e) {
+        message.error(extractError(e));
+      }
+      return;
+    }
     const valid = paths.filter((p) => {
       if (p === targetDir || targetDir.startsWith(p + '/')) {
         message.warning('不能将文件夹复制或移动到自身或其子文件夹中');
@@ -824,6 +1032,42 @@ function createFsSetup(isSecondary: boolean) {
   async function deletePaths(paths: string[], permanent = false) {
     if (!paths.length) return;
     const settings = useSettingsStore().settings;
+    if (paths.some((p) => isRemotePath(p))) {
+      const groups = new Map<string, string[]>();
+      for (const p of paths) {
+        const rp = parseRemotePath(p);
+        if (!rp) continue;
+        const list = groups.get(rp.connectionId) || [];
+        list.push(rp.path);
+        groups.set(rp.connectionId, list);
+      }
+      const run = async () => {
+        try {
+          for (const [connId, rels] of groups) {
+            await api.remoteDelete(connId, rels);
+          }
+          message.success(`已删除 ${paths.length} 个远程项目`);
+          await refresh();
+          notifyRemoteChanged();
+        } catch (e) {
+          message.error(extractError(e));
+        }
+      };
+      if (settings.deleteConfirm) {
+        dialog.warning({
+          title: '删除远程项目',
+          content: `确定要永久删除选中的 ${paths.length} 个远程项目吗？远程删除无法从回收站恢复。`,
+          positiveText: '永久删除',
+          negativeText: '取消',
+          onPositiveClick: () => {
+            void run();
+          },
+        });
+      } else {
+        await run();
+      }
+      return;
+    }
     if (!permanent && settings.deleteConfirm) {
       dialog.warning({
         title: '删除',
@@ -904,6 +1148,18 @@ function createFsSetup(isSecondary: boolean) {
   async function openRow(row: Entry) {
     if (row.isDir && !row.name.toLowerCase().endsWith('.app')) {
       await navigate(row.path);
+      return;
+    }
+    if (isRemotePath(row.path)) {
+      const rp = parseRemotePath(row.path);
+      if (!rp) return;
+      try {
+        message.info('正在下载并打开远程文件…');
+        const local = await api.remoteFetchTemp(rp.connectionId, rp.path);
+        await api.openPath(local);
+      } catch (e) {
+        message.error(extractError(e));
+      }
       return;
     }
     if (!row.isDir && isArchiveName(row.name)) {
@@ -1013,6 +1269,10 @@ function createFsSetup(isSecondary: boolean) {
 
   async function revealInFinder(path: string) {
     try {
+      if (isRemotePath(path)) {
+        message.info('远程文件请先下载到本地');
+        return;
+      }
       await api.revealInFinder(path);
     } catch (e) {
       message.error(extractError(e));
@@ -1021,6 +1281,10 @@ function createFsSetup(isSecondary: boolean) {
 
   async function openTerminal(path: string) {
     try {
+      if (isRemotePath(path)) {
+        message.info('远程目录暂不支持打开本地终端');
+        return;
+      }
       const target = path || activeTab.value?.path || home.value;
       const dir = target === TRASH_PATH ? home.value : (await api.getProperties(target).catch(() => null))?.isDir
         ? target
@@ -1033,6 +1297,13 @@ function createFsSetup(isSecondary: boolean) {
 
   async function quickLook(path: string) {
     try {
+      if (isRemotePath(path)) {
+        const rp = parseRemotePath(path);
+        if (!rp) return;
+        const local = await api.remoteFetchTemp(rp.connectionId, rp.path);
+        await api.quickLookToggle(local);
+        return;
+      }
       await api.quickLookToggle(path);
     } catch (e) {
       message.error(extractError(e));
@@ -1082,6 +1353,10 @@ function createFsSetup(isSecondary: boolean) {
   async function submitSearch(q: string) {
     const tab = activeTab.value;
     if (!tab || tab.path === TRASH_PATH) return;
+    if (isRemotePath(tab.path)) {
+      message.info('远程目录暂不支持递归搜索，可使用即时过滤');
+      return;
+    }
     const query = q.trim();
     if (!query) {
       await clearSearch();
@@ -1133,6 +1408,10 @@ function createFsSetup(isSecondary: boolean) {
     const dest = targetDir || tab.path;
     const valid = paths.filter((p) => p && p !== dest);
     if (!valid.length) return;
+    if (isRemotePath(dest)) {
+      await transferPathsTo(dest, valid, true);
+      return;
+    }
     await startTransferOp(op, valid, dest);
   }
 
@@ -1416,8 +1695,13 @@ function createFsSetup(isSecondary: boolean) {
         }
       );
       window.addEventListener('fm:refresh-all', () => {
+        refreshRemoteTabs();
         const t = activeTab.value;
         if (t && !t.loading) loadTab(t, false);
+      });
+      window.addEventListener('focus', () => refreshRemoteOnFocus());
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') refreshRemoteOnFocus();
       });
       const startPath = settingsStore.settings.secondaryPath || home.value;
       const t = makeTab(startPath || home.value);
@@ -1429,7 +1713,7 @@ function createFsSetup(isSecondary: boolean) {
         () => activeTab.value?.path,
         (path) => {
           if (path && path !== TRASH_PATH && path !== SHARED_PATH) {
-            api.watchDir(path).catch(() => {});
+            if (!isRemotePath(path)) api.watchDir(path).catch(() => {});
             settingsStore.settings.secondaryPath = path;
           }
         },
@@ -1439,6 +1723,11 @@ function createFsSetup(isSecondary: boolean) {
     }
 
     await settingsStore.load();
+    try {
+      await useRemoteStore().load();
+    } catch {
+      // ignore
+    }
     await transferStore.init();
 
     const syncModifiers = (e: KeyboardEvent) => {
@@ -1490,8 +1779,13 @@ function createFsSetup(isSecondary: boolean) {
       }
     });
     window.addEventListener('fm:refresh-all', () => {
+      refreshRemoteTabs();
       const t = activeTab.value;
       if (t && !t.loading) loadTab(t, false);
+    });
+    window.addEventListener('focus', () => refreshRemoteOnFocus());
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') refreshRemoteOnFocus();
     });
 
     // 恢复窗口状态
@@ -1561,7 +1855,7 @@ function createFsSetup(isSecondary: boolean) {
     watch(
       () => activeTab.value?.path,
       (p) => {
-        if (p && p !== TRASH_PATH && p !== SHARED_PATH) api.watchDir(p).catch(() => {});
+        if (p && p !== TRASH_PATH && p !== SHARED_PATH && !isRemotePath(p)) api.watchDir(p).catch(() => {});
       },
       { immediate: true }
     );
@@ -1622,6 +1916,7 @@ function createFsSetup(isSecondary: boolean) {
     init,
     // tabs
     newTab,
+    mergeIncomingTab,
     closeTab,
     closeOtherTabs,
     closeTabsLeft,
