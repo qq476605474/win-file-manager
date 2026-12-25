@@ -4,6 +4,7 @@ import type { Settings, SortKey, SortOrder } from '../types';
 import { api } from '../services/api';
 import { isFontFamilyKey, isFontSizeKey } from '../utils/font';
 import { isLocaleValue, resolveLocale, setLocale } from '../utils/i18n';
+import { CUSTOM_THEME_ID, isColorThemeValue, resolveAccent } from '../utils/themes';
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
@@ -26,7 +27,8 @@ export const DEFAULT_SETTINGS: Settings = {
   transferAutoCloseDelay: 5000,
   recentPaths: [],
   recentFiles: [],
-  accentColor: '#0078d4',
+  accentColor: '#2563eb',
+  colorTheme: 'win11',
   density: 'normal',
   fontSize: 'medium',
   fontFamily: 'system',
@@ -46,6 +48,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sidebarShowTree: true,
   sidebarShowDisks: true,
   sidebarShowRemote: true,
+  treePinnedPaths: [],
   sidebarGroups: [],
   statusShowCount: true,
   statusShowSelected: true,
@@ -121,6 +124,7 @@ export const useSettingsStore = defineStore('settings', () => {
               : DEFAULT_SETTINGS.transferAutoCloseDelay,
           recentPaths: Array.isArray(raw.recentPaths) ? raw.recentPaths : [],
           recentFiles: Array.isArray(raw.recentFiles) ? raw.recentFiles : [],
+          colorTheme: isColorThemeValue(raw.colorTheme) ? raw.colorTheme : 'win11',
           accentColor:
             typeof raw.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.accentColor)
               ? raw.accentColor
@@ -152,6 +156,27 @@ export const useSettingsStore = defineStore('settings', () => {
           sidebarShowTree: raw.sidebarShowTree !== false,
           sidebarShowDisks: raw.sidebarShowDisks !== false,
           sidebarShowRemote: raw.sidebarShowRemote !== false,
+          treePinnedPaths: (() => {
+            const legacyRoot =
+              typeof (raw as { treeRoot?: unknown }).treeRoot === 'string'
+                ? ((raw as { treeRoot?: string }).treeRoot || '').trim()
+                : '';
+            const list = Array.isArray(raw.treePinnedPaths)
+              ? raw.treePinnedPaths.filter(
+                  (p): p is string => typeof p === 'string' && p.startsWith('/') && p !== '/'
+                )
+              : [];
+            if (
+              legacyRoot &&
+              legacyRoot.startsWith('/') &&
+              legacyRoot !== '/' &&
+              !legacyRoot.endsWith('://') &&
+              !list.includes(legacyRoot)
+            ) {
+              list.push(legacyRoot);
+            }
+            return [...new Set(list)];
+          })(),
           sidebarGroups: Array.isArray(raw.sidebarGroups)
             ? raw.sidebarGroups
                 .filter(
@@ -186,6 +211,11 @@ export const useSettingsStore = defineStore('settings', () => {
             : [],
           sortByDir: raw.sortByDir || {},
         };
+        const darkNow =
+          merged.theme === 'dark' || (merged.theme === 'system' && systemDark.value);
+        if (merged.colorTheme !== CUSTOM_THEME_ID) {
+          merged.accentColor = resolveAccent(merged.colorTheme, merged.accentColor, darkNow);
+        }
         Object.assign(settings, merged);
       }
     } catch {
@@ -209,6 +239,13 @@ export const useSettingsStore = defineStore('settings', () => {
       });
     }
     watch(settings, scheduleSave, { deep: true });
+    // 预置配色随深浅色自动切换强调色；自定义配色保留用户颜色
+    watch(isDark, (dark) => {
+      if (!loaded.value) return;
+      if (settings.colorTheme !== CUSTOM_THEME_ID) {
+        settings.accentColor = resolveAccent(settings.colorTheme, settings.accentColor, dark);
+      }
+    });
     watch(
       () => settings.language,
       () => applyLanguage()

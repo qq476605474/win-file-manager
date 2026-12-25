@@ -1,6 +1,6 @@
 [package]
 name = "file-manager"
-version = "0.3.0"
+version = "0.3.1"
 description = "Windows 风格文件管理器（macOS 优先，跨平台预留）"
 authors = ["zengjiangfeng"]
 edition = "2021"

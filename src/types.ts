@@ -221,6 +221,7 @@ export interface Settings {
   recentPaths: string[];
   recentFiles: string[];
   accentColor: string;
+  colorTheme: string;
   density: 'normal' | 'compact';
   fontSize: 'small' | 'medium' | 'large' | 'xlarge';
   fontFamily: 'system' | 'pingfang' | 'heiti' | 'songti' | 'kaiti' | 'yahei' | 'mono';
@@ -240,6 +241,7 @@ export interface Settings {
   sidebarShowTree: boolean;
   sidebarShowDisks: boolean;
   sidebarShowRemote: boolean;
+  treePinnedPaths: string[];
   sidebarGroups: SidebarGroup[];
   statusShowCount: boolean;
   statusShowSelected: boolean;

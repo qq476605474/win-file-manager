@@ -31,14 +31,29 @@
             <n-radio-button value="dark">深色</n-radio-button>
           </n-radio-group>
         </n-form-item>
-        <n-form-item label="主题色">
-          <n-color-picker
-            v-model:value="s.accentColor"
-            size="small"
-            :modes="['hex']"
-            :show-alpha="false"
-            style="width: 210px"
+        <n-form-item label="主题配色">
+          <n-select
+            :value="s.colorTheme"
+            class="settings-control"
+            :options="themeOptions"
+            :render-label="renderThemeLabel"
+            @update:value="applyColorTheme"
           />
+        </n-form-item>
+        <n-form-item label="主题色">
+          <div class="settings-accent-wrap">
+            <n-color-picker
+              v-model:value="s.accentColor"
+              size="small"
+              :modes="['hex']"
+              :show-alpha="false"
+              :disabled="s.colorTheme !== 'custom'"
+              style="width: 210px"
+            />
+            <span v-if="s.colorTheme !== 'custom'" class="settings-hint">
+              预置配色已锁定，选择“自定义”后可修改主题色
+            </span>
+          </div>
         </n-form-item>
         <n-form-item label="界面密度">
           <n-radio-group v-model:value="s.density" size="small">
@@ -344,6 +359,13 @@ import { useFsStore } from '../stores/fs';
 import { restartApp } from '../lib/updater';
 import { FONT_FAMILY_OPTIONS, FONT_SIZE_OPTIONS } from '../utils/font';
 import { LOCALE_OPTIONS } from '../utils/i18n';
+import {
+  COLOR_THEME_PRESETS,
+  CUSTOM_THEME_ID,
+  getThemePalette,
+  getThemePreset,
+  resolveAccent,
+} from '../utils/themes';
 import { isDefaultQuickAccessPlace, placeKey } from '../utils/place';
 
 const ui = useUiStore();
@@ -386,6 +408,56 @@ function renderLocaleLabel(option: { label?: string; value?: string }) {
   const label = String(option.label ?? '');
   if (option.value === 'system') return label;
   return h('span', { 'data-no-i18n': '' }, label);
+}
+
+const themeOptions = [
+  ...COLOR_THEME_PRESETS.map((preset) => ({
+    label: preset.label,
+    value: preset.id,
+  })),
+  { label: '自定义', value: CUSTOM_THEME_ID },
+];
+
+function renderThemeLabel(option: { label?: string; value?: string }) {
+  const id = String(option.value ?? '');
+  const isCustom = id === CUSTOM_THEME_ID;
+  const preset = getThemePreset(id);
+  const swatch = isCustom
+    ? `linear-gradient(135deg, ${s.value.accentColor || preset.light.accent} 0 50%, ${
+        preset.dark.bg
+      } 50% 100%)`
+    : `linear-gradient(135deg, ${preset.light.accent} 0 50%, ${preset.dark.accent} 50% 100%)`;
+  return h(
+    'span',
+    { style: 'display:inline-flex;align-items:center;gap:8px' },
+    [
+      h('span', {
+        style: [
+          'display:inline-block',
+          'width:14px',
+          'height:14px',
+          'border-radius:50%',
+          'flex-shrink:0',
+          `background:${swatch}`,
+          `border:1px solid ${preset.light.borderStrong}`,
+        ].join(';'),
+      }),
+      h('span', String(option.label ?? '')),
+    ]
+  );
+}
+
+function applyColorTheme(id: string) {
+  s.value.colorTheme = id;
+  if (id !== CUSTOM_THEME_ID) {
+    s.value.accentColor = getThemePalette(id, settingsStore.isDark).accent;
+  } else {
+    s.value.accentColor = resolveAccent(
+      CUSTOM_THEME_ID,
+      s.value.accentColor,
+      settingsStore.isDark
+    );
+  }
 }
 const fontFamilyOptions = FONT_FAMILY_OPTIONS;
 const fontSizeOptions = FONT_SIZE_OPTIONS;

@@ -1092,6 +1092,37 @@ Object.assign(EN, {
   '例如 1080': 'e.g. 1080',
   '启用代理时需要填写代理地址和端口': 'Proxy host and port are required when proxy is enabled',
 });
+Object.assign(EN, {
+  '主题配色': 'Theme palette',
+  '冰川蓝（默认）': 'Glacier Blue (Default)',
+  '北欧极光': 'Nordic Aurora',
+  '樱花粉': 'Sakura Pink',
+  '抹茶绿': 'Matcha Green',
+  '暖阳橙': 'Warm Sunset',
+  '纯黑 AMOLED': 'Pure Black AMOLED',
+  '当前': 'Current',
+  '恢复从根目录开始': 'Start from root directory',
+  '以当前文件夹为目录树起点': 'Use current folder as tree root',
+  '设为目录树根': 'Set as tree root',
+  '恢复目录树根为根目录': 'Restore tree root to root directory',
+  '无法设置': 'Cannot set',
+  '请先进入一个本地文件夹，再设为目录树起点。':
+    'Open a local folder first, then set it as the tree root.',
+  '目录树已恢复从根目录开始': 'Directory tree restored to root directory',
+});
+Object.assign(EN, {
+  '固定到目录树': 'Pin to directory tree',
+  '取消固定目录树': 'Unpin from directory tree',
+  '自定义': 'Custom',
+  '预置配色已锁定，选择“自定义”后可修改主题色':
+    'Preset palettes are locked. Choose "Custom" to change the accent color.',
+  '石墨灰': 'Graphite',
+  '海洋青': 'Ocean Teal',
+  '紫罗兰': 'Violet',
+  '咖啡棕': 'Mocha',
+  '薄荷': 'Mint',
+  '绛红': 'Crimson',
+});
 const PATTERNS: [RegExp, string][] = [
   [/^压缩包：(.+)，支持加密与 ZIP 增删条目$/, 'Archives: $1, with encryption and ZIP editing'],
   [/^作者：(.*)$/, 'Author: $1'],
@@ -1237,6 +1268,7 @@ const PATTERNS: [RegExp, string][] = [
   [/^SFTP 认证失败或超时:\s*(.*)$/, 'SFTP authentication failed or timed out: $1'],
   [/^FTP 连接或响应超时:\s*(.*)$/, 'FTP connection or response timed out: $1'],
   [/^Rsync 操作超时（(\d+) 秒）$/, 'Rsync operation timed out ($1 s)'],
+  [/^目录树已从「(.+)」开始显示$/, 'Directory tree now starts from "$1"'],
 ];
 
 const TEXT_SKIP_SELECTOR =

@@ -54,18 +54,18 @@ body {
 }
 
 .app-shell {
-  --bg: #ffffff;
-  --bg-subtle: #f7f7f7;
-  --titlebar: #f0f0f0;
-  --border: #e3e3e3;
-  --border-strong: #c8c8c8;
-  --text: #1b1b1b;
-  --text-dim: #6b6b6b;
-  --hover: #efefef;
-  --selected: #cfe8ff;
-  --selected-strong: #b3dcff;
-  --accent: #0078d4;
-  --danger: #c92a2a;
+  --bg: #fafbfd;
+  --bg-subtle: #f2f5fa;
+  --titlebar: #edf2f9;
+  --border: #dfe6f0;
+  --border-strong: #c2cedf;
+  --text: #1b2430;
+  --text-dim: #667085;
+  --hover: #e9f1fb;
+  --selected: #d9e9ff;
+  --selected-strong: #bfd8ff;
+  --accent: #2563eb;
+  --danger: #dc2626;
   --font-scale: 1;
   display: flex;
   flex-direction: column;
@@ -96,18 +96,18 @@ body {
 }
 
 .app-shell.dark {
-  --bg: #1f1f1f;
-  --bg-subtle: #252526;
-  --titlebar: #2b2b2b;
-  --border: #3a3a3a;
-  --border-strong: #555555;
-  --text: #f0f0f0;
-  --text-dim: #a6a6a6;
-  --hover: #2d2d30;
-  --selected: #0e3a5c;
-  --selected-strong: #17527f;
-  --accent: #4cc2ff;
-  --danger: #ff6b6b;
+  --bg: #12161f;
+  --bg-subtle: #181e2a;
+  --titlebar: #171d28;
+  --border: #273244;
+  --border-strong: #3a4960;
+  --text: #e8edf5;
+  --text-dim: #94a3b8;
+  --hover: #1e293b;
+  --selected: #1d3a5f;
+  --selected-strong: #264c7d;
+  --accent: #60a5fa;
+  --danger: #f87171;
 }
 
 /* ---------- Tab bar ---------- */
@@ -659,14 +659,51 @@ body {
 
 .tree-wrap {
   padding: 0 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
 }
 
 .tree-wrap .n-tree {
   padding: 0;
+  width: max-content;
+  min-width: 100%;
+}
+
+.tree-wrap .n-tree-node-wrapper {
+  width: max-content;
+  min-width: 100%;
+}
+
+.tree-wrap .n-tree-node {
+  min-width: max-content;
+}
+
+.tree-wrap .n-tree-node-content {
+  min-width: max-content;
+  flex: 0 0 auto;
 }
 
 .tree-item {
   height: 24px;
+  min-width: max-content;
+  padding-right: 10px;
+}
+
+.tree-wrap .tree-item .side-label {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.tree-pin-ico {
+  margin-left: 2px;
+  opacity: 0.55;
+  flex-shrink: 0;
+}
+
+.tree-wrap::-webkit-scrollbar {
+  height: 6px;
 }
 
 .volume-list {
@@ -3405,8 +3442,28 @@ body.is-file-dragging {
   color: var(--accent);
 }
 
+.sidebar .n-menu {
+  --n-color: transparent;
+  background-color: transparent;
+  padding: 0;
+}
+
+.sidebar .n-menu .n-menu-item {
+  margin-top: 0;
+}
+
 .sidebar .cloud-item.remote-item {
   cursor: pointer;
+  margin: 0 6px;
+  padding: 4px 8px;
+  gap: 8px;
+  border: none;
+  border-radius: 4px;
+  font-size: calc(12.5px * var(--font-scale, 1));
+}
+
+.sidebar .cloud-item.remote-item.active {
+  border-color: transparent;
 }
 
 .remote-proxy-badge {
@@ -3484,4 +3541,72 @@ body.is-file-dragging {
 .remote-edit-alert {
   margin-top: 0;
   margin-bottom: 4px;
+}
+
+.tree-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+
+/* ---------- 主题美化细节 ---------- */
+.n-card.n-modal {
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.22), 0 2px 8px rgba(15, 23, 42, 0.08) !important;
+}
+
+.app-shell.dark .n-card.n-modal {
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--border) !important;
+}
+
+.n-data-table .n-data-table-th {
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.n-data-table .n-data-table-tr:hover .n-data-table-td {
+  transition: background-color 0.12s ease;
+}
+
+.n-button {
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.n-base-selection,
+.n-input {
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.n-base-selection.n-base-selection--focus,
+.n-input.n-input--focus {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.side-group-item,
+.side-group-title,
+.tab-item,
+.cmd-btn {
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+
+.settings-accent-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-hint {
+  font-size: calc(11px * var(--font-scale, 1));
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+
+
+/* 预置主题下层主题色不可修改，置灰显示 */
+.n-color-picker.n-color-picker--disabled {
+  opacity: 0.55;
+  filter: grayscale(0.9);
+  cursor: not-allowed;
 }

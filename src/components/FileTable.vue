@@ -222,8 +222,27 @@ function observeHost() {
   }
 }
 
+function onDocumentMouseDown(e: MouseEvent) {
+  if (e.button !== 0) return;
+  const target = e.target as HTMLElement | null;
+  const wrap = wrapRef.value;
+  if (!target || !wrap || wrap.contains(target)) return;
+  // 点击工具栏、标签栏、地址栏、弹窗、菜单、传输面板或另一窗格时保留选择
+  if (
+    target.closest(
+      '.command-bar, .ribbon-bar, .tab-bar, .address-bar, .pane-slot, .preview-pane, ' +
+        '.transfer-panel, .n-dropdown-menu, .n-modal-container, .n-modal-mask, ' +
+        '.n-popover, .n-base-selection, .n-select'
+    )
+  ) {
+    return;
+  }
+  if (fs.selectedPaths.length) fs.clearSelection();
+}
+
 onMounted(() => {
   observeHost();
+  document.addEventListener('mousedown', onDocumentMouseDown, true);
 });
 watch(
   () => settings.value.viewMode,
@@ -246,6 +265,7 @@ onBeforeUnmount(() => {
   ro?.disconnect();
   clearHover();
   hideHoverPreview();
+  document.removeEventListener('mousedown', onDocumentMouseDown, true);
 });
 
 watch(
@@ -1125,6 +1145,19 @@ async function onRowContextMenu(e: MouseEvent, row: RowItem) {
       icon: () => icon('pin'),
       disabled: !row.isDir,
     },
+    ...(row.isDir
+      ? [
+          {
+            label: settingsStore.settings.treePinnedPaths.includes(row.path)
+              ? '取消固定目录树'
+              : '固定到目录树',
+            key: settingsStore.settings.treePinnedPaths.includes(row.path)
+              ? 'unpintree'
+              : 'pintree',
+            icon: () => icon('pin'),
+          },
+        ]
+      : []),
     {
       label: '添加到分组',
       key: 'addgroup',
@@ -1267,6 +1300,19 @@ async function onRowContextMenu(e: MouseEvent, row: RowItem) {
           (p) => p !== row.path
         );
         break;
+      case 'pintree':
+        if (!settingsStore.settings.treePinnedPaths.includes(row.path)) {
+          settingsStore.settings.treePinnedPaths = [
+            ...settingsStore.settings.treePinnedPaths,
+            row.path,
+          ];
+        }
+        break;
+      case 'unpintree':
+        settingsStore.settings.treePinnedPaths = settingsStore.settings.treePinnedPaths.filter(
+          (p) => p !== row.path
+        );
+        break;
       case 'addgroup:new':
         promptGroupName('新建分组', '', (name) => {
           settingsStore.settings.sidebarGroups.push({
@@ -1334,6 +1380,8 @@ async function copyText(text: string) {
 function onBlankContextMenu(e: MouseEvent) {
   const t = tab.value;
   if (!t || t.path === TRASH_PATH) return;
+  // 在空白处右键时取消已有选择，菜单操作针对当前目录
+  if (fs.selectedPaths.length) fs.clearSelection();
   if (isRemotePath(t.path)) {
     const options = [
       { label: '新建文件夹', key: 'newfolder', icon: () => icon('folderAdd') },

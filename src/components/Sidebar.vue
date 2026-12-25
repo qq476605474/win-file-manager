@@ -154,11 +154,12 @@
         <div class="side-section-title">目录树</div>
         <div class="tree-wrap">
           <n-tree
+            :key="treeDataKey"
             block-line
             :data="treeData"
             :on-load="onLoadTree"
             :selected-keys="selectedTreeKeys"
-            :default-expanded-keys="['/']"
+            :default-expanded-keys="[]"
             :render-label="renderTreeLabel as any"
             :cancelable="false"
             @update:selected-keys="onTreeSelect"
@@ -211,7 +212,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, onMounted, ref, type VNodeChild } from 'vue';
+import { computed, h, onBeforeUnmount, onMounted, ref, watch, type VNodeChild } from 'vue';
 import {
   NIcon,
   NInput,
@@ -233,7 +234,7 @@ import { basename, TRASH_PATH } from '../utils/path';
 import { isDefaultQuickAccessPlace, placeKey } from '../utils/place';
 import { naturalCompare } from '../utils/sort';
 import { promptGroupName } from '../utils/groupDialog';
-import { parseRemotePath, remoteRootPath } from '../utils/remote';
+import { isRemotePath, parseRemotePath, remoteRootPath } from '../utils/remote';
 import { dialog } from '../services/feedback';
 
 const fs = useActiveFs();
@@ -557,6 +558,14 @@ function onRecentContext(e: MouseEvent, path: string, kind: 'path' | 'file') {
 
 onMounted(() => {
   void remoteStore.ensureLoaded();
+  void pruneMissingPinnedPaths(true);
+  window.addEventListener('focus', onPinPruneFocus);
+  document.addEventListener('visibilitychange', onPinPruneVisibility);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('focus', onPinPruneFocus);
+  document.removeEventListener('visibilitychange', onPinPruneVisibility);
 });
 
 function capacity(v: Volume): number {
@@ -564,23 +573,130 @@ function capacity(v: Volume): number {
   return Math.min(100, Math.max(0, Math.round(((v.total - v.available) / v.total) * 100)));
 }
 
-// 目录树（懒加载）
-const treeData = ref<TreeOption[]>([
-  { key: '/', label: 'Macintosh HD', isLeaf: false },
-]);
+// 目录树：第一个根节点固定为系统根目录，其余为用户固定的目录
+interface TreeRootEntry {
+  prefix: string;
+  path: string;
+  pinned: boolean;
+}
+
+const treeRoots = computed<TreeRootEntry[]>(() => {
+  const pinned = (settingsStore.settings.treePinnedPaths || []).filter(
+    (p) => typeof p === 'string' && p.startsWith('/') && p !== '/' && !p.endsWith('://')
+  );
+  return [
+    { prefix: 'r0', path: '/', pinned: false },
+    ...[...new Set(pinned)].map((path, i) => ({ prefix: `r${i + 1}`, path, pinned: true })),
+  ];
+});
+const treeDataKey = computed(() => treeRoots.value.map((r) => r.path).join('\n'));
+
+function treeNodeKey(prefix: string, path: string): string {
+  return `${prefix}:${path}`;
+}
+function treePathFromKey(key: string | number): string {
+  const s = String(key);
+  const i = s.indexOf(':');
+  return i >= 0 ? s.slice(i + 1) : s;
+}
+function treePrefixFromKey(key: string | number): string {
+  const s = String(key);
+  const i = s.indexOf(':');
+  return i >= 0 ? s.slice(0, i) : 'r0';
+}
+function treeRootLabel(path: string): string {
+  if (path === '/') return 'Macintosh HD';
+  return basename(path) || path;
+}
+
+const treeData = ref<TreeOption[]>([]);
+watch(
+  treeRoots,
+  (roots) => {
+    treeData.value = roots.map((r) => ({
+      key: treeNodeKey(r.prefix, r.path),
+      label: treeRootLabel(r.path),
+      isLeaf: false,
+    }));
+  },
+  { immediate: true }
+);
+
+function isTreePinned(path: string): boolean {
+  return (settingsStore.settings.treePinnedPaths || []).includes(path);
+}
+
+function toggleTreePinned(path: string) {
+  if (!path || path === '/' || path.endsWith('://') || !path.startsWith('/')) return;
+  if (isTreePinned(path)) {
+    settingsStore.settings.treePinnedPaths = (settingsStore.settings.treePinnedPaths || []).filter(
+      (p) => p !== path
+    );
+  } else if (!settingsStore.settings.treePinnedPaths.includes(path)) {
+    settingsStore.settings.treePinnedPaths = [...settingsStore.settings.treePinnedPaths, path];
+  }
+}
+
+function onTreeNodeContext(e: MouseEvent, path: string) {
+  e.preventDefault();
+  e.stopPropagation();
+  if (path === '/') {
+    onVolumeContext(e, path);
+    return;
+  }
+  const pinned = isTreePinned(path);
+  const options = [
+    { label: '在新标签页中打开', key: 'newtab', icon: () => icon('newWindow') },
+    pinned
+      ? { label: '取消固定目录树', key: 'unpin', icon: () => icon('pin') }
+      : { label: '固定到目录树', key: 'pin', icon: () => icon('pin') },
+    { label: '在 Finder 中显示', key: 'reveal', icon: () => icon('link') },
+    { label: '在终端中打开', key: 'terminal', icon: () => icon('terminal') },
+    { label: '复制路径', key: 'copyPath', icon: () => icon('copyPath') },
+    { type: 'divider', key: 'd' },
+    { label: '属性', key: 'props', icon: () => icon('info') },
+  ];
+  ui.openContextMenu(e, options, async (key) => {
+    if (key === 'newtab') fs.navigate(path, { newTab: true });
+    else if (key === 'pin' || key === 'unpin') toggleTreePinned(path);
+    else if (key === 'reveal') fs.revealInFinder(path);
+    else if (key === 'terminal') fs.openTerminal(path);
+    else if (key === 'copyPath') {
+      try {
+        await navigator.clipboard.writeText(path);
+      } catch {
+        // ignore
+      }
+    } else if (key === 'props') ui.openProperties(path);
+  });
+}
 
 const selectedTreeKeys = computed(() => {
   const p = fs.activeTab?.path;
-  return p && p !== TRASH_PATH ? [p] : [];
+  if (!p || p === TRASH_PATH || isRemotePath(p)) return [];
+  let match: TreeRootEntry | null = null;
+  for (const r of treeRoots.value) {
+    const hit = r.path === '/' ? p.startsWith('/') : p === r.path || p.startsWith(r.path + '/');
+    if (!hit) continue;
+    if (!match || r.path.length > match.path.length) match = r;
+  }
+  if (!match) return [];
+  return [treeNodeKey(match.prefix, p)];
 });
 
 async function onLoadTree(node: TreeOption) {
+  const prefix = treePrefixFromKey(node.key as string);
+  const path = treePathFromKey(node.key as string);
   try {
-    const listing = await api.listDir(String(node.key));
+    const listing = await api.listDir(path);
     const dirs = listing.entries
       .filter((e) => e.isDir && !e.isHidden)
       .sort((a, b) => naturalCompare(a.name, b.name));
-    node.children = dirs.map((d) => ({ key: d.path, label: d.name, isLeaf: false }));
+    node.children = dirs.map((d) => ({
+      key: treeNodeKey(prefix, d.path),
+      label: d.name,
+      isLeaf: false,
+    }));
   } catch {
     node.children = [];
   }
@@ -589,16 +705,24 @@ async function onLoadTree(node: TreeOption) {
 function renderTreeLabel(props: any): VNodeChild {
   const node = (props?.option ?? props?.node ?? props) as TreeOption;
   const key = String(node.key);
+  const path = treePathFromKey(key);
+  const pinnedTop = treeRoots.value.some(
+    (r) => r.pinned && r.path === path && treeNodeKey(r.prefix, r.path) === key
+  );
   return h(
     'div',
     {
       class: 'side-item tree-item',
-      'data-drop-path': key,
-      onContextmenu: (e: MouseEvent) => onVolumeContext(e, key),
+      'data-drop-path': path,
+      title: path,
+      onContextmenu: (e: MouseEvent) => onTreeNodeContext(e, path),
     },
     [
-      h(NIcon, { size: 15, component: iconComponent(key === '/' ? 'volume' : 'folder') }),
+      h(NIcon, { size: 15, component: iconComponent(path === '/' ? 'volume' : 'folder') }),
       h('span', { class: 'side-label' }, String(node.label ?? '')),
+      ...(pinnedTop
+        ? [h(NIcon, { size: 12, class: 'tree-pin-ico', component: iconComponent('pin') })]
+        : []),
     ]
   );
 }
@@ -606,15 +730,67 @@ function renderTreeLabel(props: any): VNodeChild {
 function onTreeSelect(keys: Array<string | number>) {
   const k = keys[0];
   if (k === undefined) return;
-  fs.navigate(String(k));
+  fs.navigate(treePathFromKey(k));
 }
+
+// 清理已经不存在的固定路径（文件夹被删除或外接卷拔掉后自动从左侧列表移除）
+let pruningPins = false;
+let lastPinPrune = 0;
+async function pruneMissingPinnedPaths(force = false) {
+  if (pruningPins) return;
+  const now = Date.now();
+  if (!force && now - lastPinPrune < 3000) return;
+  lastPinPrune = now;
+  const st = settingsStore.settings;
+  const paths = [
+    ...new Set([...(st.pinnedPaths || []), ...(st.treePinnedPaths || [])]),
+  ].filter((p) => typeof p === 'string' && p.startsWith('/'));
+  if (!paths.length) return;
+  pruningPins = true;
+  try {
+    const missing = new Set<string>();
+    await Promise.all(
+      paths.map(async (p) => {
+        try {
+          const props = await api.getProperties(p);
+          if (!props.isDir) missing.add(p);
+        } catch {
+          missing.add(p);
+        }
+      })
+    );
+    if (!missing.size) return;
+    if ((st.pinnedPaths || []).some((p) => missing.has(p))) {
+      st.pinnedPaths = (st.pinnedPaths || []).filter((p) => !missing.has(p));
+    }
+    if ((st.treePinnedPaths || []).some((p) => missing.has(p))) {
+      st.treePinnedPaths = (st.treePinnedPaths || []).filter((p) => !missing.has(p));
+    }
+  } finally {
+    pruningPins = false;
+  }
+}
+
+function onPinPruneFocus() {
+  void pruneMissingPinnedPaths();
+}
+function onPinPruneVisibility() {
+  if (!document.hidden) void pruneMissingPinnedPaths();
+}
+
+watch(
+  () => fs.activeTab?.path,
+  () => {
+    void pruneMissingPinnedPaths();
+  }
+);
 
 function startResize(e: MouseEvent) {
   const startX = e.clientX;
   const startW = settingsStore.settings.sidebarWidth;
   const onMove = (ev: MouseEvent) => {
     settingsStore.settings.sidebarWidth = Math.min(
-      480,
+      720,
       Math.max(160, startW + ev.clientX - startX)
     );
   };

@@ -740,7 +740,32 @@
     "可选": "Facultatif",
     "例如 127.0.0.1": "ex. 127.0.0.1",
     "例如 1080": "ex. 1080",
-    "启用代理时需要填写代理地址和端口": "L'hôte et le port du proxy sont requis lorsque le proxy est activé"
+    "启用代理时需要填写代理地址和端口": "L'hôte et le port du proxy sont requis lorsque le proxy est activé",
+    "主题配色": "Palette de thème",
+    "冰川蓝（默认）": "Bleu glacier (par défaut)",
+    "北欧极光": "Aurore nordique",
+    "樱花粉": "Rose sakura",
+    "抹茶绿": "Vert matcha",
+    "暖阳橙": "Coucher de soleil chaud",
+    "纯黑 AMOLED": "Noir pur AMOLED",
+    "当前": "Actuel",
+    "恢复从根目录开始": "Repartir de la racine",
+    "以当前文件夹为目录树起点": "Utiliser le dossier actuel comme racine de l'arborescence",
+    "设为目录树根": "Définir comme racine de l'arborescence",
+    "恢复目录树根为根目录": "Rétablir la racine de l'arborescence sur la racine du disque",
+    "无法设置": "Impossible de définir",
+    "请先进入一个本地文件夹，再设为目录树起点。": "Ouvrez d'abord un dossier local, puis définissez-le comme racine de l'arborescence.",
+    "目录树已恢复从根目录开始": "L'arborescence est de nouveau affichée depuis la racine",
+    "固定到目录树": "Épingler à l'arborescence",
+    "取消固定目录树": "Désépingler de l'arborescence",
+    "自定义": "Personnalisé",
+    "预置配色已锁定，选择“自定义”后可修改主题色": "Les palettes prédéfinies sont verrouillées. Choisissez « Personnalisé » pour modifier la couleur d'accent.",
+    "石墨灰": "Graphite",
+    "海洋青": "Bleu océan",
+    "紫罗兰": "Violet",
+    "咖啡棕": "Moka",
+    "薄荷": "Menthe",
+    "绛红": "Cramoisi"
   },
   "patterns": {
     " · $1/$2 items": " · $1/$2 éléments",
@@ -866,6 +891,7 @@
     "SSH handshake failed or timed out: $1": "Échec de la prise de contact SSH ou délai dépassé : $1",
     "SFTP authentication failed or timed out: $1": "Échec de l'authentification SFTP ou délai dépassé : $1",
     "FTP connection or response timed out: $1": "La connexion ou la réponse FTP a expiré : $1",
-    "Rsync operation timed out ($1 s)": "Délai dépassé pour l'opération Rsync ($1 s)"
+    "Rsync operation timed out ($1 s)": "Délai dépassé pour l'opération Rsync ($1 s)",
+    "Directory tree now starts from \"$1\"": "L'arborescence commence désormais à partir de « $1 »"
   }
 }

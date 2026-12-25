@@ -28,7 +28,9 @@
           size="small"
           :bordered="false"
           :single-line="true"
-        />
+        >
+          <template #empty><span /></template>
+        </n-data-table>
         <div v-if="!entries.length" class="history-empty">
           <n-empty size="small" description="暂无操作记录" />
         </div>

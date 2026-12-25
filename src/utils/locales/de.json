@@ -740,7 +740,32 @@
     "可选": "Optional",
     "例如 127.0.0.1": "z. B. 127.0.0.1",
     "例如 1080": "z. B. 1080",
-    "启用代理时需要填写代理地址和端口": "Bei aktiviertem Proxy müssen Proxy-Adresse und -Port angegeben werden"
+    "启用代理时需要填写代理地址和端口": "Bei aktiviertem Proxy müssen Proxy-Adresse und -Port angegeben werden",
+    "主题配色": "Themenpalette",
+    "冰川蓝（默认）": "Gletscherblau (Standard)",
+    "北欧极光": "Nordlicht",
+    "樱花粉": "Sakura-Rosa",
+    "抹茶绿": "Matcha-Grün",
+    "暖阳橙": "Warmer Sonnenuntergang",
+    "纯黑 AMOLED": "Reines Schwarz AMOLED",
+    "当前": "Aktuell",
+    "恢复从根目录开始": "Ab Wurzelverzeichnis beginnen",
+    "以当前文件夹为目录树起点": "Aktuellen Ordner als Baumwurzel verwenden",
+    "设为目录树根": "Als Baumwurzel festlegen",
+    "恢复目录树根为根目录": "Baumwurzel auf Wurzelverzeichnis zurücksetzen",
+    "无法设置": "Kann nicht festgelegt werden",
+    "请先进入一个本地文件夹，再设为目录树起点。": "Bitte zuerst einen lokalen Ordner öffnen und ihn dann als Baumwurzel festlegen.",
+    "目录树已恢复从根目录开始": "Verzeichnisbaum beginnt wieder beim Wurzelverzeichnis",
+    "固定到目录树": "An Verzeichnisbaum anheften",
+    "取消固定目录树": "Vom Verzeichnisbaum lösen",
+    "自定义": "Benutzerdefiniert",
+    "预置配色已锁定，选择“自定义”后可修改主题色": "Themenpaletten sind gesperrt. Wählen Sie „Benutzerdefiniert“, um die Akzentfarbe zu ändern.",
+    "石墨灰": "Graphit",
+    "海洋青": "Ozeanblau",
+    "紫罗兰": "Violett",
+    "咖啡棕": "Mokka",
+    "薄荷": "Minze",
+    "绛红": "Karmesin"
   },
   "patterns": {
     " · $1/$2 items": " · $1/$2 Elemente",
@@ -866,6 +891,7 @@
     "SSH handshake failed or timed out: $1": "SSH-Handshake fehlgeschlagen oder Zeitüberschreitung: $1",
     "SFTP authentication failed or timed out: $1": "SFTP-Authentifizierung fehlgeschlagen oder Zeitüberschreitung: $1",
     "FTP connection or response timed out: $1": "Zeitüberschreitung bei FTP-Verbindung oder -Antwort: $1",
-    "Rsync operation timed out ($1 s)": "Zeitüberschreitung bei Rsync-Vorgang ($1 s)"
+    "Rsync operation timed out ($1 s)": "Zeitüberschreitung bei Rsync-Vorgang ($1 s)",
+    "Directory tree now starts from \"$1\"": "Verzeichnisbaum beginnt jetzt bei „$1“"
   }
 }

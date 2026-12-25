@@ -33,7 +33,9 @@
         :bottom-bordered="false"
         :single-line="true"
         @update:checked-row-keys="onCheckedChange"
-      />
+      >
+        <template #empty><span /></template>
+      </n-data-table>
       <div v-if="!fs.trashEntries.length" class="table-status empty">
         <n-empty size="small" description="回收站为空" />
       </div>

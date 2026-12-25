@@ -740,7 +740,32 @@
     "可选": "Opcional",
     "例如 127.0.0.1": "p. ej. 127.0.0.1",
     "例如 1080": "p. ej. 1080",
-    "启用代理时需要填写代理地址和端口": "Se requiere la dirección y el puerto del proxy cuando está activado"
+    "启用代理时需要填写代理地址和端口": "Se requiere la dirección y el puerto del proxy cuando está activado",
+    "主题配色": "Paleta de tema",
+    "冰川蓝（默认）": "Azul glaciar (predeterminado)",
+    "北欧极光": "Aurora nórdica",
+    "樱花粉": "Rosa sakura",
+    "抹茶绿": "Verde matcha",
+    "暖阳橙": "Atardecer cálido",
+    "纯黑 AMOLED": "Negro puro AMOLED",
+    "当前": "Actual",
+    "恢复从根目录开始": "Empezar desde la raíz",
+    "以当前文件夹为目录树起点": "Usar la carpeta actual como raíz del árbol",
+    "设为目录树根": "Establecer como raíz del árbol",
+    "恢复目录树根为根目录": "Restaurar la raíz del árbol a la raíz del disco",
+    "无法设置": "No se puede establecer",
+    "请先进入一个本地文件夹，再设为目录树起点。": "Abre primero una carpeta local y luego establézcala como raíz del árbol.",
+    "目录树已恢复从根目录开始": "El árbol de carpetas vuelve a empezar desde la raíz",
+    "固定到目录树": "Fijar al árbol de carpetas",
+    "取消固定目录树": "Quitar del árbol de carpetas",
+    "自定义": "Personalizado",
+    "预置配色已锁定，选择“自定义”后可修改主题色": "Las paletas predefinidas están bloqueadas. Elige «Personalizado» para cambiar el color de acento.",
+    "石墨灰": "Grafito",
+    "海洋青": "Azul océano",
+    "紫罗兰": "Violeta",
+    "咖啡棕": "Moca",
+    "薄荷": "Menta",
+    "绛红": "Carmesí"
   },
   "patterns": {
     " · $1/$2 items": " · $1/$2 elementos",
@@ -866,6 +891,7 @@
     "SSH handshake failed or timed out: $1": "Error o tiempo de espera agotado en el handshake SSH: $1",
     "SFTP authentication failed or timed out: $1": "Error o tiempo de espera agotado en la autenticación SFTP: $1",
     "FTP connection or response timed out: $1": "Tiempo de espera agotado en la conexión o respuesta FTP: $1",
-    "Rsync operation timed out ($1 s)": "Tiempo de espera agotado en la operación Rsync ($1 s)"
+    "Rsync operation timed out ($1 s)": "Tiempo de espera agotado en la operación Rsync ($1 s)",
+    "Directory tree now starts from \"$1\"": "El árbol de carpetas ahora empieza en \"$1\""
   }
 }

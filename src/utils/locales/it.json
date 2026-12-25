@@ -740,7 +740,32 @@
     "可选": "Facoltativo",
     "例如 127.0.0.1": "es. 127.0.0.1",
     "例如 1080": "es. 1080",
-    "启用代理时需要填写代理地址和端口": "Host e porta del proxy sono obbligatori quando il proxy è abilitato"
+    "启用代理时需要填写代理地址和端口": "Host e porta del proxy sono obbligatori quando il proxy è abilitato",
+    "主题配色": "Palette tema",
+    "冰川蓝（默认）": "Blu ghiaccio (predefinito)",
+    "北欧极光": "Aurora nordica",
+    "樱花粉": "Rosa sakura",
+    "抹茶绿": "Verde matcha",
+    "暖阳橙": "Tramonto caldo",
+    "纯黑 AMOLED": "Nero puro AMOLED",
+    "当前": "Corrente",
+    "恢复从根目录开始": "Riparti dalla cartella principale",
+    "以当前文件夹为目录树起点": "Usa la cartella corrente come radice dell'albero",
+    "设为目录树根": "Imposta come radice dell'albero",
+    "恢复目录树根为根目录": "Ripristina la radice dell'albero sulla cartella principale",
+    "无法设置": "Impossibile impostare",
+    "请先进入一个本地文件夹，再设为目录树起点。": "Apri prima una cartella locale, poi impostala come radice dell'albero.",
+    "目录树已恢复从根目录开始": "L'albero delle cartelle riparte dalla cartella principale",
+    "固定到目录树": "Fissa all'albero delle cartelle",
+    "取消固定目录树": "Rimuovi dall'albero delle cartelle",
+    "自定义": "Personalizzato",
+    "预置配色已锁定，选择“自定义”后可修改主题色": "Le palette predefinite sono bloccate. Scegli \"Personalizzato\" per cambiare il colore principale.",
+    "石墨灰": "Grafite",
+    "海洋青": "Blu oceano",
+    "紫罗兰": "Viola",
+    "咖啡棕": "Moka",
+    "薄荷": "Menta",
+    "绛红": "Cremisi"
   },
   "patterns": {
     " · $1/$2 items": " · $1/$2 elementi",
@@ -866,6 +891,7 @@
     "SSH handshake failed or timed out: $1": "Handshake SSH non riuscito o timeout scaduto: $1",
     "SFTP authentication failed or timed out: $1": "Autenticazione SFTP non riuscita o timeout scaduto: $1",
     "FTP connection or response timed out: $1": "Timeout della connessione o della risposta FTP: $1",
-    "Rsync operation timed out ($1 s)": "Timeout dell'operazione Rsync ($1 s)"
+    "Rsync operation timed out ($1 s)": "Timeout dell'operazione Rsync ($1 s)",
+    "Directory tree now starts from \"$1\"": "L'albero delle cartelle ora parte da \"$1\""
   }
 }

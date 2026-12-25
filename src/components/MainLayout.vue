@@ -8,10 +8,7 @@
       'high-contrast': settingsStore.settings.highContrast,
       ['font-' + settingsStore.settings.fontSize]: true,
     }"
-    :style="{
-      '--accent': settingsStore.settings.accentColor,
-      '--font-family': getFontFamilyCss(settingsStore.settings.fontFamily),
-    }"
+    :style="shellStyle"
   >
     <template v-if="fs.loaded">
       <RibbonBar v-if="settingsStore.settings.toolbarStyle === 'ribbon'" />
@@ -122,6 +119,7 @@ import { resolveLocale } from '../utils/i18n';
 import { message } from '../services/feedback';
 import { api } from '../services/api';
 import { getFontFamilyCss } from '../utils/font';
+import { getThemePalette, resolveAccent } from '../utils/themes';
 
 const fs = useFsStore();
 const secondaryFs = useSecondaryFsStore();
@@ -130,6 +128,29 @@ const ui = useUiStore();
 const settingsStore = useSettingsStore();
 
 const isTrash = computed(() => activeFs.activeTab?.path === TRASH_PATH);
+
+const shellStyle = computed<CSSProperties>(() => {
+  const p = getThemePalette(settingsStore.settings.colorTheme, settingsStore.isDark);
+  return {
+    '--bg': p.bg,
+    '--bg-subtle': p.bgSubtle,
+    '--titlebar': p.titlebar,
+    '--border': p.border,
+    '--border-strong': p.borderStrong,
+    '--text': p.text,
+    '--text-dim': p.textDim,
+    '--hover': p.hover,
+    '--selected': p.selected,
+    '--selected-strong': p.selectedStrong,
+    '--accent': resolveAccent(
+      settingsStore.settings.colorTheme,
+      settingsStore.settings.accentColor,
+      settingsStore.isDark
+    ),
+    '--danger': p.danger,
+    '--font-family': getFontFamilyCss(settingsStore.settings.fontFamily),
+  } as CSSProperties;
+});
 
 const primarySlotStyle = computed<CSSProperties>(() => {
   if (!settingsStore.settings.dualPane) return { flex: '1 1 auto' };
@@ -301,6 +322,14 @@ function onDocMouseDown(e: MouseEvent) {
   ui.closeContextMenu();
 }
 
+function onWindowBlur() {
+  if (ui.contextMenu.show) ui.closeContextMenu();
+}
+
+function onVisibilityChange() {
+  if (document.hidden && ui.contextMenu.show) ui.closeContextMenu();
+}
+
 // 屏蔽 WebView 自带的右键菜单（Reload / 检查元素等），只保留应用自己的菜单
 function blockNativeContextMenu(e: MouseEvent) {
   e.preventDefault();
@@ -446,6 +475,8 @@ onMounted(async () => {
   window.addEventListener('wheel', onWheelNav, { passive: true });
   document.addEventListener('mousedown', onDocMouseDown, true);
   document.addEventListener('contextmenu', blockNativeContextMenu, true);
+  window.addEventListener('blur', onWindowBlur);
+  document.addEventListener('visibilitychange', onVisibilityChange);
   await fs.init();
   if (settingsStore.settings.dualPane) {
     try {
@@ -493,6 +524,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('wheel', onWheelNav);
   document.removeEventListener('mousedown', onDocMouseDown, true);
   document.removeEventListener('contextmenu', blockNativeContextMenu, true);
+  window.removeEventListener('blur', onWindowBlur);
+  document.removeEventListener('visibilitychange', onVisibilityChange);
   if (wheelResetTimer) clearTimeout(wheelResetTimer);
   unlistenDrop?.();
   unlistenMenu?.();

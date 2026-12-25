@@ -292,6 +292,9 @@ function createFsSetup(isSecondary: boolean) {
   }
 
   async function loadTab(tab: TabState, resetSelection = false) {
+    const wasRemote = isRemotePath(tab.path);
+    const prevRemotePath = tab.path;
+    let keepRemoteOnError = false;
     tab.loading = true;
     tab.error = null;
     try {
@@ -330,11 +333,16 @@ function createFsSetup(isSecondary: boolean) {
         tab.breadcrumb = crumbs;
         const subName = segs.length ? segs[segs.length - 1] : '';
         tab.title = subName ? `${connName} / ${subName}` : connName;
-        // 清空旧目录列表，避免连接失败时仍然显示上一个目录/上一个连接的内容
-        tab.entries = [];
-        tab.selected = [];
-        tab.focused = null;
-        tab.anchor = null;
+        // 同一目录刷新时保留旧列表，避免闪烁；切换目录/连接时清空旧内容
+        const sameRemoteDir = wasRemote && !resetSelection && prevRemotePath === normalized;
+        if (!sameRemoteDir) {
+          tab.entries = [];
+          tab.selected = [];
+          tab.focused = null;
+          tab.anchor = null;
+        } else if (tab.entries.length > 0) {
+          keepRemoteOnError = true;
+        }
         const rawEntries = await api.remoteListDir(rp.connectionId, rp.path);
         tab.entries = rawEntries.map((e) => ({
           name: e.name,
@@ -372,7 +380,7 @@ function createFsSetup(isSecondary: boolean) {
       }
     } catch (e) {
       tab.error = extractError(e);
-      if (isRemotePath(tab.path)) {
+      if (isRemotePath(tab.path) && !keepRemoteOnError) {
         tab.entries = [];
         tab.selected = [];
         tab.focused = null;
@@ -397,24 +405,67 @@ function createFsSetup(isSecondary: boolean) {
     await loadTab(tab, false);
   }
 
-  function refreshRemoteTabs() {
-    for (const t of tabs.value) {
-      if (isRemotePath(t.path) && !t.loading && !t.renamingPath) {
-        void loadTab(t, false);
-      }
-    }
+  let lastRemoteFocusRefresh = 0;
+
+  /** 精确通知某些目录发生变化：只让显示同一目录的其他标签页/窗格静默刷新 */
+  function dispatchDirsChanged(paths: string[], exceptTabIds: string[] = []) {
+    const clean = [...new Set(paths.filter((p) => !!p && !p.endsWith('://')))];
+    if (!clean.length || typeof window === 'undefined') return;
+    window.dispatchEvent(
+      new CustomEvent('fm:dir-changed', { detail: { paths: clean, exceptTabIds } })
+    );
   }
 
-  function notifyRemoteChanged() {
-    window.dispatchEvent(new Event('fm:refresh-all'));
+  function onDirsChanged(ev: Event) {
+    const detail = (ev as CustomEvent<{ paths?: string[]; exceptTabIds?: string[] }>).detail;
+    if (!detail?.paths?.length) return;
+    const except = new Set(detail.exceptTabIds || []);
+    const targets = new Set<TabState>();
+    for (const t of tabs.value) {
+      if (except.has(t.id)) continue;
+      if (!detail.paths.includes(t.path)) continue;
+      if (t.loading || t.renamingPath || t.searchActive) continue;
+      targets.add(t);
+    }
+    for (const t of targets) void loadTab(t, false);
   }
 
   function refreshRemoteOnFocus() {
+    const now = Date.now();
+    if (now - lastRemoteFocusRefresh < 1200) return;
     const t = activeTab.value;
-    if (t && isRemotePath(t.path) && t.path && !t.loading && !t.renamingPath) {
+    if (t && isRemotePath(t.path) && t.path && !t.loading && !t.renamingPath && !t.searchActive) {
+      lastRemoteFocusRefresh = now;
       void loadTab(t, false);
-    } else {
-      refreshRemoteTabs();
+    }
+  }
+
+  function prunePinnedPathsAfterDelete(deleted: string[]) {
+    if (!deleted.length) return;
+    const st = useSettingsStore().settings;
+    const gone = (p: string) => deleted.some((d) => p === d || p.startsWith(d + '/'));
+    if ((st.pinnedPaths || []).some(gone)) {
+      st.pinnedPaths = (st.pinnedPaths || []).filter((p) => !gone(p));
+    }
+    if ((st.treePinnedPaths || []).some(gone)) {
+      st.treePinnedPaths = (st.treePinnedPaths || []).filter((p) => !gone(p));
+    }
+  }
+
+  function updatePinnedPathsAfterRename(oldPath: string, newPath: string) {
+    if (!oldPath || !newPath || oldPath === newPath) return;
+    const st = useSettingsStore().settings;
+    const replace = (list: string[]) =>
+      (list || []).map((p) => {
+        if (p === oldPath) return newPath;
+        if (p.startsWith(oldPath + '/')) return newPath + p.slice(oldPath.length);
+        return p;
+      });
+    if ((st.pinnedPaths || []).some((p) => p === oldPath || p.startsWith(oldPath + '/'))) {
+      st.pinnedPaths = replace(st.pinnedPaths || []);
+    }
+    if ((st.treePinnedPaths || []).some((p) => p === oldPath || p.startsWith(oldPath + '/'))) {
+      st.treePinnedPaths = replace(st.treePinnedPaths || []);
     }
   }
 
@@ -558,9 +609,6 @@ function createFsSetup(isSecondary: boolean) {
     const tab = tabs.value.find((t) => t.id === id);
     if (!tab) return;
     activeTabId.value = id;
-    if (isRemotePath(tab.path) && !tab.loading) {
-      void loadTab(tab, false);
-    }
   }
 
   function nextTab() {
@@ -803,17 +851,23 @@ function createFsSetup(isSecondary: boolean) {
         await api.remoteRename(rp.connectionId, rp.path, trimmed);
         const idx = oldPath.lastIndexOf('/');
         const newPath = oldPath.slice(0, idx + 1) + trimmed;
+        const dot = trimmed.lastIndexOf('.');
+        const newExt = dot > 0 ? trimmed.slice(dot + 1).toLowerCase() : '';
+        // 重命名成功后就地更新当前列表，避免再次请求远程目录导致闪烁
+        tab.entries = tab.entries.map((e) =>
+          e.path === oldPath ? { ...e, name: trimmed, path: newPath, extension: newExt } : e
+        );
         tab.selected = tab.selected.map((p) => (p === oldPath ? newPath : p));
         if (tab.focused === oldPath) tab.focused = newPath;
         if (tab.anchor === oldPath) tab.anchor = newPath;
-        await refresh();
-        notifyRemoteChanged();
+        dispatchDirsChanged([tab.path], [tab.id]);
         return;
       }
       const newPath = await api.renamePath(oldPath, trimmed);
       tab.selected = tab.selected.map((p) => (p === oldPath ? newPath : p));
       if (tab.focused === oldPath) tab.focused = newPath;
       if (tab.anchor === oldPath) tab.anchor = newPath;
+      updatePinnedPathsAfterRename(oldPath, newPath);
       await refresh();
       await refreshHistoryStatus();
     } catch (e) {
@@ -835,13 +889,32 @@ function createFsSetup(isSecondary: boolean) {
         const rp = parseRemotePath(tab.path);
         if (!rp) return;
         await api.remoteCreateDir(rp.connectionId, rp.path, name);
-        await refresh();
         const p = remoteJoin(tab.path, name);
+        if (!tab.searchActive) {
+          const now = Date.now();
+          tab.entries = [
+            ...tab.entries,
+            {
+              name,
+              path: p,
+              isDir: true,
+              isSymlink: false,
+              size: 0,
+              modified: now,
+              created: now,
+              isHidden: name.startsWith('.'),
+              readonly: false,
+              extension: '',
+            },
+          ];
+        } else {
+          await refresh();
+        }
         tab.selected = [p];
         tab.focused = p;
         tab.anchor = p;
         tab.renamingPath = p;
-        notifyRemoteChanged();
+        dispatchDirsChanged([tab.path], [tab.id]);
         return;
       }
       const p = await api.createFolder(tab.path, name);
@@ -938,8 +1011,7 @@ function createFsSetup(isSecondary: boolean) {
         message.info('正在上传到远程目录…');
         await api.remoteUpload(rp.connectionId, local, rp.path);
         message.success(`已上传 ${local.length} 个项目`);
-        await refresh();
-        notifyRemoteChanged();
+        dispatchDirsChanged([makeRemotePath(rp.connectionId, rp.path)]);
       } catch (e) {
         message.error(extractError(e));
       }
@@ -965,8 +1037,7 @@ function createFsSetup(isSecondary: boolean) {
         message.info('正在上传到远程目录…');
         await api.remoteUpload(rp.connectionId, locals, rp.path);
         message.success(`已上传 ${locals.length} 个项目`);
-        await refresh();
-        notifyRemoteChanged();
+        dispatchDirsChanged([makeRemotePath(rp.connectionId, rp.path)]);
       } catch (e) {
         message.error(extractError(e));
       }
@@ -992,8 +1063,7 @@ function createFsSetup(isSecondary: boolean) {
           await api.remoteDownload(connId, rels, targetDir);
         }
         message.success(`已下载 ${remotePaths.length} 个项目到 ${targetDir}`);
-        await refresh();
-        notifyRemoteChanged();
+        dispatchDirsChanged([targetDir]);
       } catch (e) {
         message.error(extractError(e));
       }
@@ -1015,6 +1085,7 @@ function createFsSetup(isSecondary: boolean) {
     try {
       if (permanent) await api.permanentDelete(paths);
       else await api.trashDelete(paths);
+      prunePinnedPathsAfterDelete(paths);
       await refresh();
       if (activeTab.value?.path === TRASH_PATH) await loadTrash();
       await refreshHistoryStatus();
@@ -1047,8 +1118,23 @@ function createFsSetup(isSecondary: boolean) {
             await api.remoteDelete(connId, rels);
           }
           message.success(`已删除 ${paths.length} 个远程项目`);
-          await refresh();
-          notifyRemoteChanged();
+          const gone = new Set(paths);
+          const affectedDirs = new Set<string>();
+          const updatedTabIds: string[] = [];
+          for (const t of tabs.value) {
+            if (!isRemotePath(t.path)) continue;
+            const hit = t.entries.some((e) => gone.has(e.path));
+            if (!hit) continue;
+            t.entries = t.entries.filter((e) => !gone.has(e.path));
+            t.selected = t.selected.filter((p) => !gone.has(p));
+            if (t.focused && gone.has(t.focused)) t.focused = null;
+            if (t.anchor && gone.has(t.anchor)) t.anchor = null;
+            affectedDirs.add(t.path);
+            updatedTabIds.push(t.id);
+          }
+          if (affectedDirs.size) {
+            dispatchDirsChanged([...affectedDirs], updatedTabIds);
+          }
         } catch (e) {
           message.error(extractError(e));
         }
@@ -1695,10 +1781,10 @@ function createFsSetup(isSecondary: boolean) {
         }
       );
       window.addEventListener('fm:refresh-all', () => {
-        refreshRemoteTabs();
         const t = activeTab.value;
-        if (t && !t.loading) loadTab(t, false);
+        if (t && !isRemotePath(t.path) && !t.loading) void loadTab(t, false);
       });
+      window.addEventListener('fm:dir-changed', onDirsChanged);
       window.addEventListener('focus', () => refreshRemoteOnFocus());
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') refreshRemoteOnFocus();
@@ -1779,10 +1865,10 @@ function createFsSetup(isSecondary: boolean) {
       }
     });
     window.addEventListener('fm:refresh-all', () => {
-      refreshRemoteTabs();
       const t = activeTab.value;
-      if (t && !t.loading) loadTab(t, false);
+      if (t && !isRemotePath(t.path) && !t.loading) void loadTab(t, false);
     });
+    window.addEventListener('fm:dir-changed', onDirsChanged);
     window.addEventListener('focus', () => refreshRemoteOnFocus());
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') refreshRemoteOnFocus();
