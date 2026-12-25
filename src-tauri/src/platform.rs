@@ -1135,51 +1135,6 @@ mod imp {
         Ok(Vec::new())
     }
     pub fn clear_clipboard() {}
-    pub fn clipboard_write_text(text: &str) -> Result<(), AppError> {
-        use std::io::Write;
-        if std::env::var("WAYLAND_DISPLAY").is_ok() {
-            if let Ok(mut child) = Command::new("wl-copy")
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .spawn()
-            {
-                if let Some(mut stdin) = child.stdin.take() {
-                    let _ = stdin.write_all(text.as_bytes());
-                }
-                if child.wait().map(|s| s.success()).unwrap_or(false) {
-                    return Ok(());
-                }
-            }
-        }
-        if let Ok(mut child) = Command::new("xclip")
-            .args(["-selection", "clipboard"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .spawn()
-        {
-            if let Some(mut stdin) = child.stdin.take() {
-                let _ = stdin.write_all(text.as_bytes());
-            }
-            if child.wait().map(|s| s.success()).unwrap_or(false) {
-                return Ok(());
-            }
-        }
-        Err(AppError::new("UNSUPPORTED", "当前平台暂不支持写入文本剪贴板"))
-    }
-    pub fn clipboard_read_text() -> Result<String, AppError> {
-        for (cmd, args) in [
-            ("wl-paste", vec!["--no-newline"]),
-            ("xclip", vec!["-selection", "clipboard", "-o"]),
-            ("xsel", vec!["--clipboard", "--output"]),
-        ] {
-            if let Ok(out) = Command::new(cmd).args(args).output() {
-                if out.status.success() {
-                    return Ok(String::from_utf8_lossy(&out.stdout).to_string());
-                }
-            }
-        }
-        Err(AppError::new("UNSUPPORTED", "当前平台暂不支持读取文本剪贴板"))
-    }
     pub fn clipboard_write_text(_text: &str) -> Result<(), AppError> {
         Err(AppError::new("UNSUPPORTED", "当前平台暂不支持写入文本剪贴板"))
     }
@@ -1303,6 +1258,51 @@ mod imp {
         Ok(Vec::new())
     }
     pub fn clear_clipboard() {}
+    pub fn clipboard_write_text(text: &str) -> Result<(), AppError> {
+        use std::io::Write;
+        if std::env::var("WAYLAND_DISPLAY").is_ok() {
+            if let Ok(mut child) = Command::new("wl-copy")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .spawn()
+            {
+                if let Some(mut stdin) = child.stdin.take() {
+                    let _ = stdin.write_all(text.as_bytes());
+                }
+                if child.wait().map(|s| s.success()).unwrap_or(false) {
+                    return Ok(());
+                }
+            }
+        }
+        if let Ok(mut child) = Command::new("xclip")
+            .args(["-selection", "clipboard"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+        {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            if child.wait().map(|s| s.success()).unwrap_or(false) {
+                return Ok(());
+            }
+        }
+        Err(AppError::new("UNSUPPORTED", "当前平台暂不支持写入文本剪贴板"))
+    }
+    pub fn clipboard_read_text() -> Result<String, AppError> {
+        for (cmd, args) in [
+            ("wl-paste", vec!["--no-newline"]),
+            ("xclip", vec!["-selection", "clipboard", "-o"]),
+            ("xsel", vec!["--clipboard", "--output"]),
+        ] {
+            if let Ok(out) = Command::new(cmd).args(args).output() {
+                if out.status.success() {
+                    return Ok(String::from_utf8_lossy(&out.stdout).to_string());
+                }
+            }
+        }
+        Err(AppError::new("UNSUPPORTED", "当前平台暂不支持读取文本剪贴板"))
+    }
     pub fn register_global_hotkey(_app: tauri::AppHandle) {}
 
     pub fn start_drag(
