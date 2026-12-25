@@ -1198,6 +1198,10 @@ Object.assign(EN, {
   '路径/名称': 'Path/Name',
   '大小(字节)': 'Size (bytes)',
   '正在计算…': 'Calculating…',
+  '无子文件夹': 'No subfolders',
+  '已复制路径': 'Path copied',
+  '展开子文件夹': 'Expand subfolders',
+  '收起': 'Collapse',
 });
 const PATTERNS: [RegExp, string][] = [
   [/^(\d+) 个文件$/, '$1 files'],
@@ -1366,6 +1370,7 @@ const PATTERNS: [RegExp, string][] = [
   [/^离线：(.*)$/, 'Offline: $1'],
   [/^确定要永久删除选中的 (\d+) 项吗？此操作不可恢复。$/, 'Permanently delete $1 selected items? This cannot be undone.'],
   [/^已删除 (\d+) 项$/, 'Deleted $1 items'],
+  [/^确定要永久删除文件夹「(.+)」吗？占用 (.+)，删除后无法恢复。$/, 'Permanently delete folder "$1"? It uses $2. This cannot be undone.'],
   [/^正在上传 · (.+)$/, 'Uploading · $1'],
   [/^正在下载 · (.+)$/, 'Downloading · $1'],
   [/^正在复制 · (.+)$/, 'Copying · $1'],

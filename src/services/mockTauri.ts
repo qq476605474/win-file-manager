@@ -256,6 +256,7 @@ let trashJournal: any[] = [
 ];
 
 let clipboardState: { paths: string[]; cut: boolean } = { paths: [], cut: false };
+let mockClipboardText = '';
 let settingsCache: any = null;
   let mockRemoteConnections: any[] = [];
 const callbacks = new Map<number, (data: any) => void>();
@@ -634,6 +635,11 @@ async function invoke(cmd: string, args: any = {}): Promise<any> {
       return null;
     case 'clipboard_get_files':
       return { ...clipboardState };
+    case 'clipboard_write_text':
+      mockClipboardText = String(args.text || '');
+      return null;
+    case 'clipboard_read_text':
+      return mockClipboardText;
     case 'clipboard_mark_cut_done':
       clipboardState = { paths: [], cut: false };
       return null;
@@ -993,6 +999,13 @@ async function invoke(cmd: string, args: any = {}): Promise<any> {
     case 'disk_usage_scan':
       return mockDiskScan(String(args.root || HOME), Number(args.topLimit || 100));
     case 'disk_usage_cancel':
+      return null;
+    case 'disk_usage_children': {
+      const root = String(args.path || HOME);
+      const report = mockDiskScan(root, 1);
+      return report.children || [];
+    }
+    case 'disk_usage_children_cancel':
       return null;
     case 'index_status':
       if (!mockIndexState.built && mockIndexState.entries.length === 0) {

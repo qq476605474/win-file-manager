@@ -1,7 +1,7 @@
-use crate::fs_util::{normalize_display_path, AppError};
+use crate::fs_util::{hardlink_key, normalize_display_path, AppError};
 use serde::Serialize;
 use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -126,6 +126,7 @@ pub fn scan(
     let mut empty_dirs: Vec<String> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
     let mut heap: BinaryHeap<Reverse<(u64, String, i64)>> = BinaryHeap::new();
+    let mut seen_inodes: HashSet<(u64, u64)> = HashSet::new();
 
     let mut total_size = 0u64;
     let mut total_files = 0u64;
@@ -188,24 +189,29 @@ pub fn scan(
                             continue;
                         }
                     };
-                    let len = md.len();
+                    let raw_len = md.len();
+                    let duplicate = match hardlink_key(&md) {
+                        Some(key) => !seen_inodes.insert(key),
+                        None => false,
+                    };
+                    let len = if duplicate { 0 } else { raw_len };
                     current.size += len;
                     current.file_count += 1;
                     total_size += len;
                     total_files += 1;
-                    let path_str = normalize_display_path(&path);
-                    let name = file_name_of(&path);
-                    let modified = modified_ms(&md);
-                    let entry = (len, path_str.clone(), modified);
-                    if heap.len() < top_limit {
-                        heap.push(Reverse(entry));
-                    } else if let Some(Reverse(min)) = heap.peek() {
-                        if len > min.0 {
-                            heap.pop();
+                    if !duplicate {
+                        let path_str = normalize_display_path(&path);
+                        let modified = modified_ms(&md);
+                        let entry = (len, path_str, modified);
+                        if heap.len() < top_limit {
                             heap.push(Reverse(entry));
+                        } else if let Some(Reverse(min)) = heap.peek() {
+                            if len > min.0 {
+                                heap.pop();
+                                heap.push(Reverse(entry));
+                            }
                         }
                     }
-                    let _ = name;
                 }
             }
             Some(Err(e)) => {
@@ -286,9 +292,131 @@ pub fn scan(
     })
 }
 
+
+fn dir_stats(
+    path: &Path,
+    cancel: &std::sync::Arc<AtomicBool>,
+    seen_inodes: &mut HashSet<(u64, u64)>,
+) -> Result<(u64, u64), AppError> {
+    let mut stack: Vec<PathBuf> = vec![path.to_path_buf()];
+    let mut size = 0u64;
+    let mut files = 0u64;
+    while let Some(dir) = stack.pop() {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(AppError::new("CANCELLED", "已取消"));
+        }
+        let Ok(rd) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for item in rd.flatten() {
+            if cancel.load(Ordering::SeqCst) {
+                return Err(AppError::new("CANCELLED", "已取消"));
+            }
+            let Ok(ft) = item.file_type() else {
+                continue;
+            };
+            if ft.is_symlink() {
+                continue;
+            }
+            if ft.is_dir() {
+                stack.push(item.path());
+            } else if ft.is_file() {
+                if let Ok(md) = item.metadata() {
+                    let duplicate = match hardlink_key(&md) {
+                        Some(key) => !seen_inodes.insert(key),
+                        None => false,
+                    };
+                    if !duplicate {
+                        size = size.saturating_add(md.len());
+                    }
+                    files += 1;
+                }
+            }
+        }
+    }
+    Ok((size, files))
+}
+
+/// 只统计某目录下直接子文件夹的占用与文件数，用于逐层展开查看
+pub fn list_children(root_input: &str, cancel: std::sync::Arc<AtomicBool>) -> Result<Vec<DiskUsageChild>, AppError> {
+    let root = PathBuf::from(root_input);
+    let md = fs::metadata(&root)
+        .map_err(|e| AppError::new("NOT_FOUND", format!("无法访问路径: {}", e)))?;
+    if !md.is_dir() {
+        return Err(AppError::new("NOT_A_DIRECTORY", "不是文件夹"));
+    }
+    let rd = fs::read_dir(&root).map_err(AppError::from)?;
+    let mut out: Vec<DiskUsageChild> = Vec::new();
+    let mut seen_inodes: HashSet<(u64, u64)> = HashSet::new();
+    for item in rd.flatten() {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(AppError::new("CANCELLED", "已取消"));
+        }
+        let Ok(ft) = item.file_type() else { continue };
+        if ft.is_symlink() || !ft.is_dir() {
+            continue;
+        }
+        let path = item.path();
+        let name = file_name_of(&path);
+        let (size, files) = dir_stats(&path, &cancel, &mut seen_inodes)?;
+        out.push(DiskUsageChild {
+            path: normalize_display_path(&path),
+            name,
+            size,
+            file_count: files,
+            is_dir: true,
+        });
+    }
+    out.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name)));
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn list_children_reports_subdirectory_sizes() {
+        let base = std::env::temp_dir().join(format!(
+            "fm-disk-children-test-{}",
+            crate::fs_util::now_millis()
+        ));
+        let root = base.join("root");
+        fs::create_dir_all(root.join("a").join("deep")).unwrap();
+        fs::create_dir_all(root.join("b")).unwrap();
+        fs::write(root.join("a").join("deep").join("f.bin"), vec![1u8; 300]).unwrap();
+        fs::write(root.join("b").join("g.bin"), vec![2u8; 50]).unwrap();
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let kids = list_children(&root.to_string_lossy(), cancel).unwrap();
+        assert_eq!(kids.len(), 2);
+        assert_eq!(kids[0].name, "a");
+        assert_eq!(kids[0].size, 300);
+        assert_eq!(kids[1].name, "b");
+        assert_eq!(kids[1].size, 50);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hardlinks_are_counted_only_once() {
+        let base = std::env::temp_dir().join(format!(
+            "fm-disk-hardlink-test-{}",
+            crate::fs_util::now_millis()
+        ));
+        let root = base.join("root");
+        fs::create_dir_all(root.join("a")).unwrap();
+        fs::create_dir_all(root.join("b")).unwrap();
+        let orig = root.join("a").join("orig.bin");
+        fs::write(&orig, vec![3u8; 1000]).unwrap();
+        fs::hard_link(&orig, root.join("b").join("link.bin")).unwrap();
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let report = scan(&root.to_string_lossy(), 10, cancel.clone(), |_, _| {}).unwrap();
+        assert_eq!(report.total_size, 1000);
+        let kids = list_children(&root.to_string_lossy(), cancel).unwrap();
+        assert_eq!(kids[0].size, 1000);
+        assert_eq!(kids[1].size, 0);
+        let _ = fs::remove_dir_all(&base);
+    }
 
     #[test]
     fn scan_reports_sizes_large_files_and_empty_dirs() {

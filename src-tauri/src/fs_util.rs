@@ -166,6 +166,22 @@ pub fn normalize_display_path(path: &Path) -> String {
     }
 }
 
+/// 硬链接去重键：只在同一文件的硬链接数 > 1 时返回 (dev, ino)
+#[cfg(unix)]
+pub fn hardlink_key(md: &fs::Metadata) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    if md.nlink() > 1 {
+        Some((md.dev(), md.ino()))
+    } else {
+        None
+    }
+}
+
+#[cfg(not(unix))]
+pub fn hardlink_key(_md: &fs::Metadata) -> Option<(u64, u64)> {
+    None
+}
+
 #[cfg(target_os = "macos")]
 fn is_hidden_os(meta: &fs::Metadata, name: &str) -> bool {
     use std::os::macos::fs::MetadataExt;

@@ -64,28 +64,63 @@
                 <div v-if="!report.children.length" class="disk-empty">
                   <n-empty size="small" description="该位置没有子文件夹" />
                 </div>
-                <div
-                  v-for="c in childRows"
-                :key="c.path"
-                class="disk-child-row"
-              >
-                <n-icon :size="15" :component="iconComponent('folder')" class="disk-child-ico" />
-                <span class="disk-child-name" :title="c.name + '\n' + c.path">{{ c.name }}</span>
-                <div class="disk-child-bar">
+                <template v-for="row in pagedChildRows" :key="row.key">
                   <div
-                    class="disk-child-bar-fill"
-                    :style="{ width: childPercent(c.size) + '%' }"
-                  ></div>
-                </div>
-                <span class="disk-child-size">{{ formatSize(c.size, unit1024) }}</span>
-                <span class="disk-child-files">{{ c.fileCount }} 个文件</span>
-                  <n-button size="tiny" quaternary @click="scanChild(c.path)">分析</n-button>
-                </div>
+                    v-if="row.empty"
+                    class="disk-child-empty"
+                    :style="{ paddingLeft: 28 + row.depth * 18 + 'px' }"
+                  >
+                    无子文件夹
+                  </div>
+                  <div
+                    v-else-if="row.child"
+                    class="disk-child-row"
+                    :style="{ paddingLeft: 6 + row.depth * 18 + 'px' }"
+                  >
+                    <button
+                      class="disk-expand-btn"
+                      :title="row.expanded ? '收起' : '展开子文件夹'"
+                      @click.stop="toggleChild(row.child)"
+                    >
+                      <n-icon
+                        v-if="!row.loading"
+                        :size="13"
+                        :component="iconComponent('chevronRight')"
+                        :class="{ expanded: row.expanded }"
+                      />
+                      <span v-else class="disk-mini-spinner"></span>
+                    </button>
+                    <n-icon :size="15" :component="iconComponent('folder')" class="disk-child-ico" />
+                    <span class="disk-child-name" :title="row.child.name + '\n' + row.child.path">
+                      {{ row.child.name }}
+                    </span>
+                    <div class="disk-child-bar">
+                      <div
+                        class="disk-child-bar-fill"
+                        :style="{ width: childPercent(row.child.size, row.parentSize) + '%' }"
+                      ></div>
+                    </div>
+                    <span class="disk-child-size">{{ formatSize(row.child.size, unit1024) }}</span>
+                    <span class="disk-child-files">{{ row.child.fileCount }} 个文件</span>
+                    <div class="disk-child-actions">
+                      <n-button size="tiny" quaternary @click="openChild(row.child)">打开</n-button>
+                      <n-button size="tiny" quaternary @click="copyPathText(row.child.path)">
+                        复制路径
+                      </n-button>
+                      <n-button size="tiny" quaternary type="error" @click="deleteChild(row.child)">
+                        删除
+                      </n-button>
+                      <n-button size="tiny" quaternary @click="scanChild(row.child.path)">
+                        分析
+                      </n-button>
+                    </div>
+                  </div>
+                </template>
               </div>
-              <div v-if="report.children.length > PAGE_SIZE" class="disk-pager">
+              <div v-if="flatChildRows.length > PAGE_SIZE" class="disk-pager">
                 <n-pagination
                   :page="childPage"
-                  :item-count="report.children.length"
+                  :item-count="flatChildRows.length"
                   :page-size="PAGE_SIZE"
                   :page-slot="7"
                   show-quick-jumper
@@ -225,7 +260,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, h, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import {
   NButton,
   NDataTable,
@@ -249,7 +284,12 @@ import { iconComponent } from '../icons';
 import { formatDate, formatSize } from '../utils/format';
 import { t } from '../utils/i18n';
 import { basename, parentPath, TRASH_PATH } from '../utils/path';
-import type { DiskUsageDir, DiskUsageFile, DiskUsageReport } from '../types';
+import type {
+  DiskUsageChild,
+  DiskUsageDir,
+  DiskUsageFile,
+  DiskUsageReport,
+} from '../types';
 
 const ui = useUiStore();
 const settingsStore = useSettingsStore();
@@ -273,11 +313,98 @@ const dirPage = ref(1);
 let unlistenProgress: (() => void) | null = null;
 let scanToken = 0;
 
-const childRows = computed(() => {
-  const list = report.value?.children || [];
-  const start = (childPage.value - 1) * PAGE_SIZE;
-  return list.slice(start, start + PAGE_SIZE);
+interface FlatChildRow {
+  key: string;
+  child?: DiskUsageChild;
+  empty?: boolean;
+  depth: number;
+  parentSize: number;
+  expanded: boolean;
+  loading: boolean;
+}
+
+const expandedPaths = reactive(new Set<string>());
+const loadingPaths = reactive(new Set<string>());
+const childCache = reactive<Record<string, DiskUsageChild[]>>({});
+let childrenGeneration = 0;
+
+const flatChildRows = computed<FlatChildRow[]>(() => {
+  const out: FlatChildRow[] = [];
+  const walk = (items: DiskUsageChild[], depth: number, parentSize: number) => {
+    for (const c of items) {
+      const expanded = expandedPaths.has(c.path);
+      const loading = loadingPaths.has(c.path);
+      out.push({
+        key: `${depth}:${c.path}`,
+        child: c,
+        depth,
+        parentSize,
+        expanded,
+        loading,
+      });
+      if (expanded && !loading) {
+        const kids = childCache[c.path];
+        if (kids) {
+          if (!kids.length) {
+            out.push({
+              key: `empty:${depth}:${c.path}`,
+              empty: true,
+              depth: depth + 1,
+              parentSize: 0,
+              expanded: false,
+              loading: false,
+            });
+          } else {
+            walk(kids, depth + 1, c.size);
+          }
+        }
+      }
+    }
+  };
+  walk(report.value?.children || [], 0, report.value?.totalSize || 0);
+  return out;
 });
+
+const pagedChildRows = computed(() => {
+  const start = (childPage.value - 1) * PAGE_SIZE;
+  return flatChildRows.value.slice(start, start + PAGE_SIZE);
+});
+
+function resetChildrenState() {
+  childrenGeneration++;
+  void api.diskUsageChildrenCancel().catch(() => {});
+  expandedPaths.clear();
+  loadingPaths.clear();
+  for (const k of Object.keys(childCache)) delete childCache[k];
+}
+
+async function fetchChildChildren(path: string) {
+  if (childCache[path]) return;
+  const gen = childrenGeneration;
+  loadingPaths.add(path);
+  try {
+    const kids = await api.diskUsageChildren(path);
+    if (gen !== childrenGeneration) return;
+    childCache[path] = kids;
+  } catch (e) {
+    if (gen !== childrenGeneration) return;
+    expandedPaths.delete(path);
+    message.error(extractError(e));
+  } finally {
+    if (gen === childrenGeneration) loadingPaths.delete(path);
+  }
+}
+
+async function toggleChild(c: DiskUsageChild) {
+  if (expandedPaths.has(c.path)) {
+    expandedPaths.delete(c.path);
+    return;
+  }
+  expandedPaths.add(c.path);
+  if (!childCache[c.path]) {
+    await fetchChildChildren(c.path);
+  }
+}
 const largeRows = computed(() => {
   const list = report.value?.largeFiles || [];
   const start = (largePage.value - 1) * PAGE_SIZE;
@@ -307,8 +434,7 @@ function onDirPage(p: number) {
   dirPage.value = p;
 }
 
-function childPercent(size: number): number {
-  const total = report.value?.totalSize || 0;
+function childPercent(size: number, total: number): number {
   if (!total) return 0;
   return Math.min(100, Math.max(0.5, (size / total) * 100));
 }
@@ -327,6 +453,7 @@ async function startScan(dir: string) {
   currentPath.value = '';
   checkedLarge.value = [];
   checkedEmpty.value = [];
+  resetChildrenState();
   childPage.value = 1;
   largePage.value = 1;
   emptyPage.value = 1;
@@ -361,6 +488,52 @@ async function chooseFolder() {
 function scanChild(path: string) {
   tab.value = 'overview';
   void startScan(path);
+}
+
+async function openChild(c: DiskUsageChild) {
+  try {
+    await fs.navigate(c.path);
+    close();
+  } catch (e) {
+    message.error(extractError(e));
+  }
+}
+
+async function copyPathText(path: string) {
+  try {
+    await navigator.clipboard.writeText(path);
+  } catch {
+    try {
+      await api.clipboardWriteText(path);
+    } catch (e) {
+      message.error(extractError(e));
+      return;
+    }
+  }
+  message.success('已复制路径');
+}
+
+function confirmDeleteFolder(path: string, name: string, size: number) {
+  dialog.warning({
+    title: '永久删除',
+    content: `确定要永久删除文件夹「${name}」吗？占用 ${formatSize(size, unit1024.value)}，删除后无法恢复。`,
+    positiveText: '永久删除',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      try {
+        await api.permanentDelete([path]);
+        message.success('已删除');
+        window.dispatchEvent(new Event('fm:refresh-all'));
+        void startScan(root.value);
+      } catch (e) {
+        message.error(extractError(e));
+      }
+    },
+  });
+}
+
+function deleteChild(c: DiskUsageChild) {
+  confirmDeleteFolder(c.path, c.name, c.size);
 }
 
 async function locate(path: string, isDir: boolean) {
@@ -619,13 +792,30 @@ const dirColumns: DataTableColumns<DiskUsageDir> = [
   {
     key: 'actions',
     title: '操作',
-    width: 100,
+    width: 160,
     render: (row) =>
-      h(
-        NButton,
-        { size: 'tiny', quaternary: true, onClick: () => void locate(row.path, true) },
-        { default: () => '定位' }
-      ),
+      h('div', { style: 'display:flex;gap:4px' }, [
+        h(
+          NButton,
+          { size: 'tiny', quaternary: true, onClick: () => void locate(row.path, true) },
+          { default: () => '定位' }
+        ),
+        h(
+          NButton,
+          { size: 'tiny', quaternary: true, onClick: () => void copyPathText(row.path) },
+          { default: () => '复制' }
+        ),
+        h(
+          NButton,
+          {
+            size: 'tiny',
+            quaternary: true,
+            type: 'error',
+            onClick: () => confirmDeleteFolder(row.path, row.name, row.size),
+          },
+          { default: () => '删除' }
+        ),
+      ]),
   },
 ];
 
@@ -633,6 +823,11 @@ function close() {
   scanToken++;
   if (loading.value) {
     void api.diskUsageCancel().catch(() => {});
+  }
+  childrenGeneration++;
+  if (loadingPaths.size) {
+    void api.diskUsageChildrenCancel().catch(() => {});
+    loadingPaths.clear();
   }
   loading.value = false;
   ui.closeDiskUsage();
@@ -645,6 +840,9 @@ watch(
     const target = ui.diskUsage.root || fs.home || (await api.getHome());
     // 同一路径关闭再打开时保留上一次扫描结果；路径变化才重新分析
     if (report.value && root.value === target && !error.value) {
+      for (const p of Array.from(expandedPaths)) {
+        if (!childCache[p]) void fetchChildChildren(p);
+      }
       return;
     }
     tab.value = 'overview';

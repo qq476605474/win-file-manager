@@ -66,6 +66,8 @@ export const api = {
     invoke<void>('clipboard_set_files', { paths, cut }),
   clipboardGetFiles: () => invoke<ClipboardFiles>('clipboard_get_files'),
   clipboardMarkCutDone: () => invoke<void>('clipboard_mark_cut_done'),
+  clipboardWriteText: (text: string) => invoke<void>('clipboard_write_text', { text }),
+  clipboardReadText: () => invoke<string>('clipboard_read_text'),
   openPath: (path: string) => invoke<void>('open_path', { path }),
   openWith: (path: string, appPath: string) =>
     invoke<void>('open_with', { path, appPath }),
@@ -195,6 +197,9 @@ export const api = {
       topLimit: topLimit ?? null,
     }),
   diskUsageCancel: () => invoke<void>('disk_usage_cancel'),
+  diskUsageChildren: (path: string) =>
+    invoke<import('../types').DiskUsageChild[]>('disk_usage_children', { path }),
+  diskUsageChildrenCancel: () => invoke<void>('disk_usage_children_cancel'),
   indexStatus: () => invoke<import('../types').IndexStatus>('index_status'),
   indexRebuild: (root?: string | null, includeHidden?: boolean) =>
     invoke<void>('index_rebuild', {

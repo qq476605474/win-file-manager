@@ -277,7 +277,102 @@ function onEditInput(v: string) {
   fetchSuggestions(v);
 }
 
+function getEditInput(e?: KeyboardEvent): HTMLInputElement | null {
+  const t = e?.target as HTMLInputElement | null;
+  if (t && t.tagName === 'INPUT') return t;
+  return ((autoRef.value?.$el?.querySelector('input') ??
+    pathBoxRef.value?.querySelector('input')) as HTMLInputElement | null) ?? null;
+}
+
+function setEditInputValue(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+  setter?.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+async function writeClipboardText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // fall through to backend
+  }
+  try {
+    await api.clipboardWriteText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readClipboardText(): Promise<string | null> {
+  try {
+    return await navigator.clipboard.readText();
+  } catch {
+    // fall through to backend
+  }
+  try {
+    return await api.clipboardReadText();
+  } catch {
+    return null;
+  }
+}
+
+async function handleEditClipboard(e: KeyboardEvent, input: HTMLInputElement): Promise<boolean> {
+  const mod = e.metaKey || e.ctrlKey;
+  if (!mod || e.altKey) return false;
+  const key = e.key.toLowerCase();
+  if (key === 'a') {
+    e.preventDefault();
+    e.stopPropagation();
+    input.focus();
+    input.select();
+    return true;
+  }
+  if (key === 'c' || key === 'x') {
+    const start = input.selectionStart ?? 0;
+    const end = input.selectionEnd ?? 0;
+    e.preventDefault();
+    e.stopPropagation();
+    if (start === end) return true;
+    const selected = input.value.slice(start, end);
+    await writeClipboardText(selected);
+    if (key === 'x') {
+      const next = input.value.slice(0, start) + input.value.slice(end);
+      setEditInputValue(input, next);
+      input.focus();
+      input.setSelectionRange(start, start);
+    }
+    return true;
+  }
+  if (key === 'v') {
+    e.preventDefault();
+    e.stopPropagation();
+    const text = await readClipboardText();
+    if (text == null) return true;
+    const clean = text.replace(/[\r\n]+/g, ' ');
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? input.value.length;
+    const next = input.value.slice(0, start) + clean + input.value.slice(end);
+    setEditInputValue(input, next);
+    const caret = start + clean.length;
+    input.focus();
+    input.setSelectionRange(caret, caret);
+    return true;
+  }
+  return false;
+}
+
 function onEditKeydown(e: KeyboardEvent) {
+  if (e.isComposing) return;
+  const input = getEditInput(e);
+  if (input && (e.metaKey || e.ctrlKey) && !e.altKey) {
+    const k = e.key.toLowerCase();
+    if (k === 'a' || k === 'c' || k === 'x' || k === 'v') {
+      void handleEditClipboard(e, input);
+      return;
+    }
+  }
   if (e.key === 'Enter') {
     e.preventDefault();
     e.stopPropagation();

@@ -835,7 +835,11 @@
     "高对比度": "Contraste élevé",
     "路径/名称": "Chemin/Nom",
     "大小(字节)": "Taille (octets)",
-    "正在计算…": "Calcul en cours…"
+    "正在计算…": "Calcul en cours…",
+    "无子文件夹": "Aucun sous-dossier",
+    "已复制路径": "Chemin copié",
+    "展开子文件夹": "Développer les sous-dossiers",
+    "收起": "Réduire"
   },
   "patterns": {
     " · $1/$2 items": " · $1/$2 éléments",
@@ -992,6 +996,7 @@
     "Upload paused · $1": "Téléversement en pause · $1",
     "Download paused · $1": "Téléchargement en pause · $1",
     "Found $1 items · Page $2 / $3 · $4 ms": "$1 éléments trouvés · Page $2 / $3 · $4 ms",
-    "Found $1 items · $2 ms": "$1 éléments trouvés · $2 ms"
+    "Found $1 items · $2 ms": "$1 éléments trouvés · $2 ms",
+    "Permanently delete folder \"$1\"? It uses $2. This cannot be undone.": "Supprimer définitivement le dossier « $1 » ? Il occupe $2. Action irréversible."
   }
 }

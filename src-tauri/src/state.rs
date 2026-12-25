@@ -28,6 +28,7 @@ pub struct AppState {
     pub settings_lock: Mutex<()>,
     pub disk_cancel: Mutex<Option<Arc<AtomicBool>>>,
     pub folder_size_cancel: Mutex<Option<Arc<AtomicBool>>>,
+    pub disk_children_cancel: Mutex<Option<Arc<AtomicBool>>>,
     pub index: Arc<IndexState>,
 }
 
@@ -56,6 +57,7 @@ impl AppState {
             settings_lock: Mutex::new(()),
             disk_cancel: Mutex::new(None),
             folder_size_cancel: Mutex::new(None),
+            disk_children_cancel: Mutex::new(None),
             index: Arc::new(IndexState::new(
                 dirs::data_local_dir()
                     .unwrap_or_else(|| PathBuf::from("."))

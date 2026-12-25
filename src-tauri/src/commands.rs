@@ -1353,6 +1353,31 @@ pub fn disk_usage_cancel(state: State<'_, AppState>) {
     }
 }
 
+#[tauri::command]
+pub async fn disk_usage_children(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<Vec<crate::disk_usage::DiskUsageChild>, AppError> {
+    let flag = Arc::new(AtomicBool::new(false));
+    {
+        let mut guard = state.disk_children_cancel.lock().unwrap();
+        if let Some(prev) = guard.as_ref() {
+            prev.store(true, Ordering::SeqCst);
+        }
+        *guard = Some(flag.clone());
+    }
+    tauri::async_runtime::spawn_blocking(move || crate::disk_usage::list_children(&path, flag))
+        .await
+        .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub fn disk_usage_children_cancel(state: State<'_, AppState>) {
+    if let Some(flag) = state.disk_children_cancel.lock().unwrap().as_ref() {
+        flag.store(true, Ordering::SeqCst);
+    }
+}
+
 /* ---------------- 全局文件名搜索索引 ---------------- */
 
 #[tauri::command]
@@ -1411,6 +1436,7 @@ fn compute_folder_size(path: &Path, cancel: &Arc<AtomicBool>) -> Result<FolderSi
     let mut size = 0u64;
     let mut files = 0u64;
     let mut dirs = 0u64;
+    let mut seen_inodes: HashSet<(u64, u64)> = HashSet::new();
     while let Some(dir) = stack.pop() {
         if cancel.load(Ordering::SeqCst) {
             return Err(AppError::new("CANCELLED", "已取消"));
@@ -1433,7 +1459,13 @@ fn compute_folder_size(path: &Path, cancel: &Arc<AtomicBool>) -> Result<FolderSi
                 stack.push(item.path());
             } else if ft.is_file() {
                 if let Ok(md) = item.metadata() {
-                    size = size.saturating_add(md.len());
+                    let duplicate = match crate::fs_util::hardlink_key(&md) {
+                        Some(key) => !seen_inodes.insert(key),
+                        None => false,
+                    };
+                    if !duplicate {
+                        size = size.saturating_add(md.len());
+                    }
                     files += 1;
                 }
             }
@@ -1485,4 +1517,15 @@ mod folder_size_tests {
         assert_eq!(info.dirs, 1);
         let _ = fs::remove_dir_all(&base);
     }
+}
+
+
+#[tauri::command]
+pub fn clipboard_write_text(text: String) -> Result<(), AppError> {
+    platform::clipboard_write_text(&text)
+}
+
+#[tauri::command]
+pub fn clipboard_read_text() -> Result<String, AppError> {
+    platform::clipboard_read_text()
 }
