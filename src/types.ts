@@ -82,8 +82,15 @@ export interface Conflict {
 
 export type ConflictPolicy = 'replace' | 'skip' | 'keepBoth';
 
+export interface TransferFailedItem {
+  source: string;
+  name: string;
+  error: string;
+}
+
 export interface TransferProgress {
   taskId: string;
+  kind?: 'local' | 'remote';
   status: 'running' | 'paused' | 'done' | 'cancelled' | 'error';
   op: string;
   currentName: string;
@@ -96,6 +103,17 @@ export interface TransferProgress {
   dest: string;
   doneItems: number;
   failedItems: number;
+  failed?: TransferFailedItem[];
+  connectionId?: string;
+  connectionName?: string;
+  protocol?: string;
+}
+
+export interface RemoteTransferRequest {
+  id: string;
+  op: 'upload' | 'download';
+  paths: string[];
+  dest: string;
 }
 
 export interface SearchHit {
@@ -218,6 +236,7 @@ export interface Settings {
   previewWidth: number;
   transferAutoClose: boolean;
   transferAutoCloseDelay: number;
+  conflictPolicy: 'ask' | ConflictPolicy;
   recentPaths: string[];
   recentFiles: string[];
   accentColor: string;
@@ -390,4 +409,87 @@ export interface RemoteEntry {
   modified: number;
   extension: string;
   readonly: boolean;
+}
+
+
+export interface DiskUsageChild {
+  path: string;
+  name: string;
+  size: number;
+  fileCount: number;
+  isDir: boolean;
+}
+
+export interface DiskUsageDir {
+  path: string;
+  name: string;
+  size: number;
+  fileCount: number;
+}
+
+export interface DiskUsageFile {
+  path: string;
+  name: string;
+  size: number;
+  modified: number;
+  extension: string;
+}
+
+export interface DiskUsageReport {
+  root: string;
+  name: string;
+  totalSize: number;
+  totalFiles: number;
+  totalDirs: number;
+  scanned: number;
+  children: DiskUsageChild[];
+  dirs: DiskUsageDir[];
+  largeFiles: DiskUsageFile[];
+  emptyDirs: string[];
+  errors: string[];
+  cancelled: boolean;
+  durationMs: number;
+  topLimit: number;
+}
+
+export interface IndexStatus {
+  ready: boolean;
+  building: boolean;
+  cancelled: boolean;
+  roots: string[];
+  count: number;
+  scanned: number;
+  currentPath: string;
+  updatedAt: number;
+  includeHidden: boolean;
+  error: string | null;
+}
+
+export interface IndexEntry {
+  path: string;
+  name: string;
+  isDir: boolean;
+  size: number;
+  modified: number;
+  extension: string;
+  hidden: boolean;
+}
+
+export interface IndexQuery {
+  query: string;
+  kind?: string;
+  extension?: string;
+  minSize?: number | null;
+  maxSize?: number | null;
+  modifiedAfter?: number | null;
+  includeHidden?: boolean;
+  limit?: number;
+  offset?: number;
+  sort?: 'relevance' | 'name' | 'size' | 'modified';
+}
+
+export interface IndexSearchResult {
+  total: number;
+  entries: IndexEntry[];
+  elapsedMs: number;
 }

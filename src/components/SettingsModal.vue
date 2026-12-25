@@ -164,6 +164,13 @@
         <n-form-item label="删除前确认">
           <n-switch v-model:value="s.deleteConfirm" size="small" />
         </n-form-item>
+        <n-form-item label="冲突处理">
+          <n-select
+            v-model:value="s.conflictPolicy"
+            class="settings-control"
+            :options="conflictPolicyOptions"
+          />
+        </n-form-item>
         <n-form-item label="文件夹优先">
           <n-space align="center" :size="10">
             <n-switch v-model:value="s.foldersFirst" size="small" />
@@ -459,6 +466,12 @@ function applyColorTheme(id: string) {
     );
   }
 }
+const conflictPolicyOptions = [
+  { label: '每次询问', value: 'ask' },
+  { label: '全部替换', value: 'replace' },
+  { label: '全部跳过', value: 'skip' },
+  { label: '全部保留两者（自动重命名）', value: 'keepBoth' },
+];
 const fontFamilyOptions = FONT_FAMILY_OPTIONS;
 const fontSizeOptions = FONT_SIZE_OPTIONS;
 

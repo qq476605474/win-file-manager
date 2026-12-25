@@ -95,6 +95,145 @@ const DIRS: Record<string, MockEntryDef[]> = {
   '/System': [],
 };
 
+function mockExt(name: string) {
+  const i = name.lastIndexOf('.');
+  return i > 0 ? name.slice(i + 1).toLowerCase() : '';
+}
+
+function mockBaseName(path: string) {
+  const p = path.replace(/\/+$/, '');
+  return p.split('/').pop() || p;
+}
+
+
+function mockFolderSize(root: string) {
+  let size = 0;
+  let files = 0;
+  let dirs = 0;
+  const stack = [root];
+  while (stack.length) {
+    const dir = stack.pop()!;
+    for (const e of DIRS[dir] || []) {
+      if (e.isDir) {
+        dirs += 1;
+        stack.push(join(dir, e.name));
+      } else {
+        files += 1;
+        size += e.size || 0;
+      }
+    }
+  }
+  return { size, files, dirs };
+}
+
+function mockDiskScan(root: string, topLimit = 100) {
+  const large: any[] = [];
+  const dirs: any[] = [];
+  const emptyDirs: string[] = [];
+  const children: any[] = [];
+  let scanned = 0;
+  let totalFiles = 0;
+  let totalDirs = 0;
+  const started = Date.now();
+  const walk = (path: string, isRoot: boolean): { size: number; files: number; dirs: number } => {
+    const list = DIRS[path] || [];
+    let size = 0;
+    let files = 0;
+    let dirsCount = 0;
+    scanned += list.length;
+    for (const e of list) {
+      const p = join(path, e.name);
+      if (e.isDir) {
+        const sub = walk(p, false);
+        size += sub.size;
+        files += sub.files;
+        dirsCount += 1 + sub.dirs;
+        if (isRoot) {
+          children.push({ path: p, name: e.name, size: sub.size, fileCount: sub.files, isDir: true });
+        }
+      } else {
+        const sz = e.size || 0;
+        size += sz;
+        files += 1;
+        totalFiles += 1;
+        large.push({
+          path: p,
+          name: e.name,
+          size: sz,
+          modified: e.modified || now,
+          extension: mockExt(e.name),
+        });
+      }
+    }
+    if (!isRoot) {
+      totalDirs += 1;
+      dirs.push({ path, name: mockBaseName(path), size, fileCount: files });
+      if (list.length === 0) emptyDirs.push(path);
+    }
+    return { size, files, dirs: dirsCount };
+  };
+  const rootRes = walk(root, true);
+  large.sort((a, b) => b.size - a.size);
+  dirs.sort((a, b) => b.size - a.size);
+  children.sort((a, b) => b.size - a.size);
+  emptyDirs.sort();
+  return {
+    root,
+    name: mockBaseName(root),
+    totalSize: rootRes.size,
+    totalFiles,
+    totalDirs,
+    scanned,
+    children,
+    dirs: dirs.slice(0, 400),
+    largeFiles: large.slice(0, topLimit),
+    emptyDirs,
+    errors: [],
+    cancelled: false,
+    durationMs: Math.max(1, Date.now() - started),
+    topLimit,
+  };
+}
+
+let mockIndexEntriesCache: any[] | null = null;
+function mockBuildIndexEntries() {
+  const map = new Map<string, any>();
+  for (const [dir, list] of Object.entries(DIRS)) {
+    if (dir !== '/') {
+      map.set(dir, {
+        path: dir,
+        name: mockBaseName(dir),
+        isDir: true,
+        size: 0,
+        modified: now,
+        extension: '',
+        hidden: mockBaseName(dir).startsWith('.'),
+      });
+    }
+    for (const e of list) {
+      const p = join(dir, e.name);
+      map.set(p, {
+        path: p,
+        name: e.name,
+        isDir: e.isDir,
+        size: e.isDir ? 0 : e.size || 0,
+        modified: e.modified || now,
+        extension: e.isDir ? '' : mockExt(e.name),
+        hidden: e.name.startsWith('.'),
+      });
+    }
+  }
+  return [...map.values()];
+}
+let mockIndexState = {
+  built: false,
+  building: false,
+  roots: ['/Users/demo', '/Applications'],
+  includeHidden: false,
+  updatedAt: 0,
+  entries: [] as any[],
+};
+
 let trashJournal: any[] = [
   {
     id: 't1',
@@ -810,8 +949,146 @@ async function invoke(cmd: string, args: any = {}): Promise<any> {
       return null;
     case 'remote_fetch_temp':
       return `/tmp/remote-mock-${String(args.path || '').split('/').pop()}`;
+    case 'remote_start_transfer': {
+      const req = args.req || {};
+      const paths: string[] = Array.isArray(req.paths) ? req.paths : [];
+      const taskId = `r-mock-${Date.now()}`;
+      const total = Math.max(1, paths.length);
+      const names = paths.map((p) => String(p).split('/').pop() || String(p));
+      const base = {
+        taskId,
+        kind: 'remote',
+        op: req.op || 'upload',
+        connectionId: req.id || '',
+        connectionName: '远程连接',
+        protocol: 'sftp',
+        currentName: names[0] || '',
+        index: 0,
+        total: paths.length,
+        bytesDone: 0,
+        bytesTotal: 0,
+        speed: 0,
+        error: null,
+        dest: req.dest || '/',
+        doneItems: 0,
+        failedItems: 0,
+        failed: [],
+      };
+      emitEvent('remote-transfer-progress', { ...base, status: 'running' });
+      setTimeout(() => {
+        emitEvent('remote-transfer-progress', {
+          ...base,
+          status: 'done',
+          index: paths.length - 1,
+          doneItems: paths.length,
+          bytesDone: 1024 * 1024,
+          bytesTotal: 1024 * 1024,
+          speed: 1024 * 1024,
+        });
+      }, 700 + total * 120);
+      return taskId;
+    }
+    case 'remote_ping_connection':
+      return 18;
+    case 'disk_usage_scan':
+      return mockDiskScan(String(args.root || HOME), Number(args.topLimit || 100));
+    case 'disk_usage_cancel':
+      return null;
+    case 'index_status':
+      if (!mockIndexState.built && mockIndexState.entries.length === 0) {
+        mockIndexState.entries = mockBuildIndexEntries();
+        mockIndexState.built = true;
+        mockIndexState.updatedAt = Date.now();
+      }
+      return {
+        ready: mockIndexState.entries.length > 0,
+        building: false,
+        cancelled: false,
+        roots: mockIndexState.roots,
+        count: mockIndexState.entries.length,
+        scanned: mockIndexState.entries.length,
+        currentPath: '',
+        updatedAt: mockIndexState.updatedAt,
+        includeHidden: mockIndexState.includeHidden,
+        error: null,
+      };
+    case 'index_rebuild': {
+      mockIndexState.entries = mockBuildIndexEntries();
+      mockIndexState.built = true;
+      mockIndexState.roots = args.root ? [String(args.root)] : ['/Users/demo', '/Applications'];
+      mockIndexState.includeHidden = !!args.includeHidden;
+      mockIndexState.updatedAt = Date.now();
+      return null;
+    }
+    case 'index_cancel':
+      return null;
+    case 'folder_size':
+      return mockFolderSize(String(args.path || HOME));
+    case 'folder_size_cancel':
+      return null;
+    case 'index_search': {
+      if (mockIndexState.entries.length === 0) {
+        mockIndexState.entries = mockBuildIndexEntries();
+        mockIndexState.built = true;
+        mockIndexState.updatedAt = Date.now();
+      }
+      const q = args.query || {};
+      const raw = String(q.query || '').trim().toLowerCase();
+      const tokens = raw.split(/\s+/).filter(Boolean);
+      const nameTokens = tokens.filter((t) => !t.includes('/'));
+      const pathTokens = tokens.filter((t) => t.includes('/'));
+      const exts = String(q.extension || '')
+        .split(/[,;\s]+/)
+        .map((x) => x.replace(/^\./, '').toLowerCase())
+        .filter(Boolean);
+      const kind = String(q.kind || '').toLowerCase();
+      const includeHidden = !!q.includeHidden;
+      const started = performance.now();
+      let matched = mockIndexState.entries.filter((e) => {
+        if (e.hidden && !includeHidden) return false;
+        if (kind === 'file' && e.isDir) return false;
+        if (kind === 'dir' && !e.isDir) return false;
+        if (exts.length && (e.isDir || !exts.includes(e.extension))) return false;
+        if (q.minSize != null && (e.isDir || e.size < Number(q.minSize))) return false;
+        if (q.maxSize != null && (e.isDir || e.size > Number(q.maxSize))) return false;
+        if (q.modifiedAfter != null && e.modified < Number(q.modifiedAfter)) return false;
+        const lower = e.name.toLowerCase();
+        if (!nameTokens.every((t) => lower.includes(t))) return false;
+        if (pathTokens.length) {
+          const pl = e.path.toLowerCase();
+          if (!pathTokens.every((t) => pl.includes(t))) return false;
+        }
+        return true;
+      });
+      const score = (e: any) => {
+        if (!nameTokens.length) return 3;
+        const lower = e.name.toLowerCase();
+        if (lower === raw) return 0;
+        if (lower.startsWith(nameTokens[0])) return 1;
+        return 2;
+      };
+      const sort = q.sort || 'relevance';
+      matched = matched.slice().sort((a, b) => {
+        if (sort === 'name') return a.name.localeCompare(b.name) || a.path.localeCompare(b.path);
+        if (sort === 'size') return b.size - a.size || a.name.localeCompare(b.name);
+        if (sort === 'modified') return b.modified - a.modified || a.name.localeCompare(b.name);
+        return (
+          score(a) - score(b) ||
+          a.name.length - b.name.length ||
+          a.path.localeCompare(b.path)
+        );
+      });
+      const total = matched.length;
+      const offset = Math.min(Number(q.offset || 0), total);
+      const limit = Math.min(2000, Math.max(1, Number(q.limit || 500)));
+      return {
+        total,
+        entries: matched.slice(offset, offset + limit),
+        elapsedMs: performance.now() - started,
+      };
+    }
     case 'plugin:app|version':
-      return '0.3.0';
+      return '0.4.0';
     default:
       console.warn('[mock tauri] unhandled command:', cmd, args);
       return null;

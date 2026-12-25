@@ -429,6 +429,9 @@ function onSortSelect(key: string) {
 }
 
 const toolsOptions = computed(() => [
+  { label: '全局文件搜索…', key: 'globalsearch' },
+  { label: '磁盘空间分析…', key: 'diskusage' },
+  { type: 'divider', key: 'td0' },
   { label: '查找重复文件…', key: 'duplicates' },
   { label: '批量重命名…', key: 'batchrename', disabled: fs.selectedPaths.length < 2 },
   { label: '批量修改属性…', key: 'batchattrs', disabled: fs.selectedPaths.length === 0 },
@@ -453,7 +456,11 @@ function toggleDualPane() {
 }
 
 function onToolsSelect(key: string) {
-  if (key === 'duplicates') ui.openDuplicates(fs.activeTab?.path || fs.home);
+  if (key === 'globalsearch') ui.openGlobalSearch();
+  else if (key === 'diskusage') {
+    const p = fs.activeTab?.path;
+    ui.openDiskUsage(p && p.startsWith('/') && p !== '/' ? p : fs.home);
+  } else if (key === 'duplicates') ui.openDuplicates(fs.activeTab?.path || fs.home);
   else if (key === 'batchrename') ui.openBatchRename(fs.selectedPaths);
   else if (key === 'batchattrs') ui.openBatchAttrs(fs.selectedPaths);
   else if (key === 'checksum') {

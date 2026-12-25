@@ -1,8 +1,10 @@
 mod archive;
 mod commands;
+mod disk_usage;
 mod extras;
 mod fs_util;
 mod history;
+mod index;
 mod menu;
 mod platform;
 mod remote;
@@ -189,6 +191,16 @@ pub fn run() {
             commands::remote_upload,
             commands::remote_download,
             commands::remote_fetch_temp,
+            commands::remote_start_transfer,
+            commands::remote_ping_connection,
+            commands::disk_usage_scan,
+            commands::disk_usage_cancel,
+            commands::index_status,
+            commands::index_rebuild,
+            commands::index_cancel,
+            commands::index_search,
+            commands::folder_size,
+            commands::folder_size_cancel,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

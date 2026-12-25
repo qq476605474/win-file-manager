@@ -343,7 +343,16 @@ function createFsSetup(isSecondary: boolean) {
         } else if (tab.entries.length > 0) {
           keepRemoteOnError = true;
         }
-        const rawEntries = await api.remoteListDir(rp.connectionId, rp.path);
+        remoteStore.markChecking(rp.connectionId);
+        const remoteStarted = Date.now();
+        let rawEntries;
+        try {
+          rawEntries = await api.remoteListDir(rp.connectionId, rp.path);
+          remoteStore.markOnline(rp.connectionId, Date.now() - remoteStarted);
+        } catch (err) {
+          remoteStore.markOffline(rp.connectionId, extractError(err));
+          throw err;
+        }
         tab.entries = rawEntries.map((e) => ({
           name: e.name,
           path: remoteJoin(normalized, e.name),
@@ -1008,10 +1017,26 @@ function createFsSetup(isSecondary: boolean) {
         return;
       }
       try {
-        message.info('正在上传到远程目录…');
-        await api.remoteUpload(rp.connectionId, local, rp.path);
-        message.success(`已上传 ${local.length} 个项目`);
-        dispatchDirsChanged([makeRemotePath(rp.connectionId, rp.path)]);
+        const remoteStore = useRemoteStore();
+        const conn = remoteStore.byId.get(rp.connectionId);
+        const targetDir = makeRemotePath(rp.connectionId, rp.path);
+        message.info('已开始上传到远程目录…');
+        await useTransferStore().startRemoteTransfer(
+          {
+            id: rp.connectionId,
+            name: conn?.name || rp.connectionId,
+            protocol: conn?.protocol || '',
+          },
+          'upload',
+          local,
+          targetDir,
+          {
+            onDone: (p) => {
+              dispatchDirsChanged([targetDir]);
+              if (p.status === 'done') message.success(`已上传 ${local.length} 个项目`);
+            },
+          }
+        );
       } catch (e) {
         message.error(extractError(e));
       }
@@ -1034,10 +1059,26 @@ function createFsSetup(isSecondary: boolean) {
         return;
       }
       try {
-        message.info('正在上传到远程目录…');
-        await api.remoteUpload(rp.connectionId, locals, rp.path);
-        message.success(`已上传 ${locals.length} 个项目`);
-        dispatchDirsChanged([makeRemotePath(rp.connectionId, rp.path)]);
+        const remoteStore = useRemoteStore();
+        const conn = remoteStore.byId.get(rp.connectionId);
+        const targetDir = makeRemotePath(rp.connectionId, rp.path);
+        message.info('已开始上传到远程目录…');
+        await useTransferStore().startRemoteTransfer(
+          {
+            id: rp.connectionId,
+            name: conn?.name || rp.connectionId,
+            protocol: conn?.protocol || '',
+          },
+          'upload',
+          locals,
+          targetDir,
+          {
+            onDone: (p) => {
+              dispatchDirsChanged([targetDir]);
+              if (p.status === 'done') message.success(`已上传 ${locals.length} 个项目`);
+            },
+          }
+        );
       } catch (e) {
         message.error(extractError(e));
       }
@@ -1058,12 +1099,28 @@ function createFsSetup(isSecondary: boolean) {
         groups.set(rp.connectionId, list);
       }
       try {
-        message.info('正在从远程目录下载…');
+        const remoteStore = useRemoteStore();
+        const transferStore = useTransferStore();
+        message.info('已开始从远程目录下载…');
         for (const [connId, rels] of groups) {
-          await api.remoteDownload(connId, rels, targetDir);
+          const conn = remoteStore.byId.get(connId);
+          await transferStore.startRemoteTransfer(
+            {
+              id: connId,
+              name: conn?.name || connId,
+              protocol: conn?.protocol || '',
+            },
+            'download',
+            rels,
+            targetDir,
+            {
+              onDone: (p) => {
+                dispatchDirsChanged([targetDir]);
+                if (p.status === 'done') message.success(`已下载 ${rels.length} 个项目到 ${targetDir}`);
+              },
+            }
+          );
         }
-        message.success(`已下载 ${remotePaths.length} 个项目到 ${targetDir}`);
-        dispatchDirsChanged([targetDir]);
       } catch (e) {
         message.error(extractError(e));
       }
@@ -1598,6 +1655,9 @@ function createFsSetup(isSecondary: boolean) {
         break;
       case 'search':
         ui.triggerSearchFocus();
+        break;
+      case 'globalSearch':
+        ui.openGlobalSearch();
         break;
       case 'address':
         ui.triggerAddressFocus();

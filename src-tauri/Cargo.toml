@@ -1,6 +1,6 @@
 [package]
 name = "file-manager"
-version = "0.3.1"
+version = "0.4.0"
 description = "Windows 风格文件管理器（macOS 优先，跨平台预留）"
 authors = ["zengjiangfeng"]
 edition = "2021"
@@ -44,7 +44,14 @@ tokio = { version = "1", features = ["rt-multi-thread", "fs", "net", "time"] }
 
 
 [target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", default-features = false, features = ["apple-native"] }
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSArray", "NSString", "NSURL", "NSError", "NSData", "NSItemProvider", "NSDictionary", "NSFileManager", "NSNotification", "NSValue", "NSAppleEventDescriptor"] }
 objc2-app-kit = { version = "0.3", features = ["NSPasteboard", "NSPasteboardItem", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSView", "NSEvent", "NSWindow", "NSGraphicsContext", "NSApplication", "NSImage", "NSWorkspace", "NSSharingService", "NSMenu", "NSMenuItem", "block2"] }
 block2 = "0.6"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3", default-features = false, features = ["windows-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", default-features = false, features = ["sync-secret-service"] }

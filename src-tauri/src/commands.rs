@@ -10,8 +10,9 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
-use std::sync::atomic::Ordering;
-use tauri::{AppHandle, State};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, State};
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -1269,4 +1270,219 @@ pub async fn remote_fetch_temp(
     })
     .await
     .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+
+/* ---------------- 远程传输任务 / 连接保活 ---------------- */
+
+#[tauri::command]
+pub async fn remote_start_transfer(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    req: crate::remote::RemoteTransferRequest,
+) -> Result<String, AppError> {
+    let data_dir = state.data_dir.clone();
+    let tasks = state.tasks.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::remote::start_remote_transfer(app, tasks, &data_dir, req)
+    })
+    .await
+    .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn remote_ping_connection(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<u64, AppError> {
+    let data_dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::remote::ping_connection(&data_dir, &id))
+        .await
+        .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+/* ---------------- 磁盘空间分析 ---------------- */
+
+#[tauri::command]
+pub async fn disk_usage_scan(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    root: String,
+    top_limit: Option<usize>,
+) -> Result<crate::disk_usage::DiskUsageReport, AppError> {
+    let flag = Arc::new(AtomicBool::new(false));
+    {
+        *state.disk_cancel.lock().unwrap() = Some(flag.clone());
+    }
+    let app_progress = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut last_emit = std::time::Instant::now();
+        let emit_app = app_progress.clone();
+        let report = crate::disk_usage::scan(
+            &root,
+            top_limit.unwrap_or(100),
+            flag,
+            move |scanned, cur| {
+                if last_emit.elapsed().as_millis() >= 180 {
+                    last_emit = std::time::Instant::now();
+                    let _ = emit_app.emit(
+                        "disk-scan-progress",
+                        serde_json::json!({
+                            "scanned": scanned,
+                            "currentPath": cur,
+                            "done": false
+                        }),
+                    );
+                }
+            },
+        );
+        let _ = app_progress.emit(
+            "disk-scan-progress",
+            serde_json::json!({ "done": true }),
+        );
+        report
+    })
+    .await
+    .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub fn disk_usage_cancel(state: State<'_, AppState>) {
+    if let Some(flag) = state.disk_cancel.lock().unwrap().as_ref() {
+        flag.store(true, Ordering::SeqCst);
+    }
+}
+
+/* ---------------- 全局文件名搜索索引 ---------------- */
+
+#[tauri::command]
+pub async fn index_status(
+    state: State<'_, AppState>,
+) -> Result<crate::index::IndexStatus, AppError> {
+    let idx = state.index.clone();
+    tauri::async_runtime::spawn_blocking(move || idx.status())
+        .await
+        .map_err(|e| AppError::new("IO_ERROR", e.to_string()))
+}
+
+#[tauri::command]
+pub async fn index_rebuild(
+    state: State<'_, AppState>,
+    root: Option<String>,
+    include_hidden: Option<bool>,
+) -> Result<(), AppError> {
+    let idx = state.index.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        idx.rebuild(root, include_hidden.unwrap_or(false))
+    })
+    .await
+    .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub fn index_cancel(state: State<'_, AppState>) {
+    state.index.cancel();
+}
+
+#[tauri::command]
+pub async fn index_search(
+    state: State<'_, AppState>,
+    query: crate::index::IndexQuery,
+) -> Result<crate::index::IndexSearchResult, AppError> {
+    let idx = state.index.clone();
+    tauri::async_runtime::spawn_blocking(move || idx.search(query))
+        .await
+        .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+
+/* ---------------- 文件夹大小异步计算 ---------------- */
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderSizeInfo {
+    pub size: u64,
+    pub files: u64,
+    pub dirs: u64,
+}
+
+fn compute_folder_size(path: &Path, cancel: &Arc<AtomicBool>) -> Result<FolderSizeInfo, AppError> {
+    let mut stack: Vec<std::path::PathBuf> = vec![path.to_path_buf()];
+    let mut size = 0u64;
+    let mut files = 0u64;
+    let mut dirs = 0u64;
+    while let Some(dir) = stack.pop() {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(AppError::new("CANCELLED", "已取消"));
+        }
+        let Ok(rd) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for item in rd.flatten() {
+            if cancel.load(Ordering::SeqCst) {
+                return Err(AppError::new("CANCELLED", "已取消"));
+            }
+            let Ok(ft) = item.file_type() else {
+                continue;
+            };
+            if ft.is_symlink() {
+                continue;
+            }
+            if ft.is_dir() {
+                dirs += 1;
+                stack.push(item.path());
+            } else if ft.is_file() {
+                if let Ok(md) = item.metadata() {
+                    size = size.saturating_add(md.len());
+                    files += 1;
+                }
+            }
+        }
+    }
+    Ok(FolderSizeInfo { size, files, dirs })
+}
+
+#[tauri::command]
+pub async fn folder_size(state: State<'_, AppState>, path: String) -> Result<FolderSizeInfo, AppError> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut guard = state.folder_size_cancel.lock().unwrap();
+        if let Some(prev) = guard.as_ref() {
+            prev.store(true, Ordering::SeqCst);
+        }
+        *guard = Some(cancel.clone());
+    }
+    tauri::async_runtime::spawn_blocking(move || compute_folder_size(Path::new(&path), &cancel))
+        .await
+        .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub fn folder_size_cancel(state: State<'_, AppState>) {
+    if let Some(flag) = state.folder_size_cancel.lock().unwrap().as_ref() {
+        flag.store(true, Ordering::SeqCst);
+    }
+}
+
+
+#[cfg(test)]
+mod folder_size_tests {
+    use super::*;
+
+    #[test]
+    fn compute_folder_size_counts_files_and_subdirs() {
+        let base = std::env::temp_dir().join(format!(
+            "fm-folder-size-test-{}",
+            crate::fs_util::now_millis()
+        ));
+        fs::create_dir_all(base.join("sub")).unwrap();
+        fs::write(base.join("a.txt"), vec![1u8; 100]).unwrap();
+        fs::write(base.join("sub").join("b.txt"), vec![2u8; 50]).unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let info = compute_folder_size(&base, &cancel).unwrap();
+        assert_eq!(info.size, 150);
+        assert_eq!(info.files, 2);
+        assert_eq!(info.dirs, 1);
+        let _ = fs::remove_dir_all(&base);
+    }
 }

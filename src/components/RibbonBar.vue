@@ -99,6 +99,18 @@
           <n-icon :size="20" :component="iconComponent('copy')" />
           <span>重复文件</span>
         </button>
+        <button class="ribbon-btn" @click="ui.openGlobalSearch()">
+          <n-icon :size="20" :component="iconComponent('search')" />
+          <span>全局搜索</span>
+        </button>
+        <button
+          class="ribbon-btn"
+          :disabled="isTrash"
+          @click="ui.openDiskUsage(fs.activeTab?.path?.startsWith('/') && fs.activeTab?.path !== '/' ? fs.activeTab.path : fs.home)"
+        >
+          <n-icon :size="20" :component="iconComponent('volume')" />
+          <span>磁盘分析</span>
+        </button>
         <button
           v-if="settingsStore.settings.historyEnabled"
           class="ribbon-btn"

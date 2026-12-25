@@ -61,6 +61,8 @@
     <RemoteConnectionsDialog />
     <RemoteConnectionEditDialog />
     <CustomShortcutsDialog />
+    <DiskUsageDialog />
+    <GlobalSearchDialog />
 
     <n-dropdown
       trigger="manual"
@@ -86,6 +88,7 @@ import { useFsStore, useSecondaryFsStore } from '../stores/fs';
 import { getActiveFs, useActiveFs } from '../stores/pane';
 import { useUiStore } from '../stores/ui';
 import { useSettingsStore } from '../stores/settings';
+import { useRemoteStore } from '../stores/remote';
 import { parentPath, TRASH_PATH } from '../utils/path';
 import { isRemotePath } from '../utils/remote';
 import CommandBar from './CommandBar.vue';
@@ -114,6 +117,8 @@ import BatchAttributesDialog from './BatchAttributesDialog.vue';
 import ChecksumDialog from './ChecksumDialog.vue';
 import RemoteConnectionsDialog from './RemoteConnectionsDialog.vue';
 import RemoteConnectionEditDialog from './RemoteConnectionEditDialog.vue';
+import DiskUsageDialog from './DiskUsageDialog.vue';
+import GlobalSearchDialog from './GlobalSearchDialog.vue';
 import { autoCheckForUpdates } from '../lib/updater';
 import { resolveLocale } from '../utils/i18n';
 import { message } from '../services/feedback';
@@ -275,10 +280,55 @@ function onMouseUp(e: MouseEvent) {
 let wheelAccum = 0;
 let wheelResetTimer: ReturnType<typeof setTimeout> | undefined;
 let lastSwipeNav = 0;
+let viewWheelLocked = false;
+let viewWheelUnlockTimer: ReturnType<typeof setTimeout> | undefined;
+const isMacPlatform =
+  typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent);
+const VIEW_CYCLE = ['details', 'sm', 'md', 'lg', 'xl'] as const;
+
+function cycleViewMode(direction: number) {
+  const s = settingsStore.settings;
+  const iconOrder = ['sm', 'md', 'lg', 'xl'];
+  const cur = s.viewMode === 'details' ? 0 : 1 + Math.max(0, iconOrder.indexOf(s.iconSize));
+  const next = (cur + direction + VIEW_CYCLE.length) % VIEW_CYCLE.length;
+  if (next === 0) {
+    s.viewMode = 'details';
+  } else {
+    s.viewMode = 'icons';
+    s.iconSize = VIEW_CYCLE[next] as typeof s.iconSize;
+  }
+}
+
 function onWheelNav(e: WheelEvent) {
-  if (e.ctrlKey || Math.abs(e.deltaX) < Math.abs(e.deltaY) * 1.2) return;
   const target = e.target as HTMLElement | null;
-  if (target?.closest('input, textarea, .n-select, .n-dropdown-menu, .n-data-table-th')) return;
+  const viewModifier = isMacPlatform ? e.metaKey : e.ctrlKey;
+  if (
+    viewModifier &&
+    !e.altKey &&
+    !e.shiftKey &&
+    Math.abs(e.deltaY) >= 0.5 &&
+    Math.abs(e.deltaY) >= Math.abs(e.deltaX)
+  ) {
+    if (
+      target?.closest(
+        'input, textarea, .n-select, .n-dropdown-menu, .n-modal-container, .n-modal-mask, .n-base-selection'
+      )
+    ) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    if (viewWheelUnlockTimer) clearTimeout(viewWheelUnlockTimer);
+    viewWheelUnlockTimer = setTimeout(() => {
+      viewWheelLocked = false;
+      viewWheelUnlockTimer = undefined;
+    }, 280);
+    if (viewWheelLocked) return;
+    viewWheelLocked = true;
+    cycleViewMode(e.deltaY > 0 ? 1 : -1);
+    return;
+  }
+  if (e.ctrlKey || Math.abs(e.deltaX) < Math.abs(e.deltaY) * 1.2) return;
   wheelAccum += e.deltaX;
   if (wheelResetTimer) clearTimeout(wheelResetTimer);
   wheelResetTimer = setTimeout(() => {
@@ -472,11 +522,12 @@ watch(
 onMounted(async () => {
   window.addEventListener('keydown', onKeydown);
   window.addEventListener('mouseup', onMouseUp);
-  window.addEventListener('wheel', onWheelNav, { passive: true });
+  window.addEventListener('wheel', onWheelNav, { passive: false, capture: true });
   document.addEventListener('mousedown', onDocMouseDown, true);
   document.addEventListener('contextmenu', blockNativeContextMenu, true);
   window.addEventListener('blur', onWindowBlur);
   document.addEventListener('visibilitychange', onVisibilityChange);
+  useRemoteStore().startKeepalive();
   await fs.init();
   if (settingsStore.settings.dualPane) {
     try {
@@ -511,6 +562,17 @@ onMounted(async () => {
   } catch {
     // 非 Tauri 环境忽略
   }
+  // 后台准备全局搜索索引；已有索引会直接加载
+  void (async () => {
+    try {
+      const st = await api.indexStatus();
+      if (!st.building && !st.ready) {
+        await api.indexRebuild(null, false);
+      }
+    } catch {
+      // ignore
+    }
+  })();
   // 启动后静默检查更新，失败不打扰
   autoCheckForUpdates().catch(() => {});
   void runTrashAutoPurge();
@@ -518,10 +580,12 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  if (viewWheelUnlockTimer) clearTimeout(viewWheelUnlockTimer);
+  useRemoteStore().stopKeepalive();
   if (trashPurgeTimer) clearInterval(trashPurgeTimer);
   window.removeEventListener('keydown', onKeydown);
   window.removeEventListener('mouseup', onMouseUp);
-  window.removeEventListener('wheel', onWheelNav);
+  window.removeEventListener('wheel', onWheelNav, true);
   document.removeEventListener('mousedown', onDocMouseDown, true);
   document.removeEventListener('contextmenu', blockNativeContextMenu, true);
   window.removeEventListener('blur', onWindowBlur);

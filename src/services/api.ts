@@ -186,6 +186,27 @@ export const api = {
     invoke<void>('remote_download', { id, remotePaths, localDir }),
   remoteFetchTemp: (id: string, path: string) =>
     invoke<string>('remote_fetch_temp', { id, path }),
+  remoteStartTransfer: (req: import('../types').RemoteTransferRequest) =>
+    invoke<string>('remote_start_transfer', { req }),
+  remotePingConnection: (id: string) => invoke<number>('remote_ping_connection', { id }),
+  diskUsageScan: (root: string, topLimit?: number) =>
+    invoke<import('../types').DiskUsageReport>('disk_usage_scan', {
+      root,
+      topLimit: topLimit ?? null,
+    }),
+  diskUsageCancel: () => invoke<void>('disk_usage_cancel'),
+  indexStatus: () => invoke<import('../types').IndexStatus>('index_status'),
+  indexRebuild: (root?: string | null, includeHidden?: boolean) =>
+    invoke<void>('index_rebuild', {
+      root: root ?? null,
+      includeHidden: includeHidden ?? false,
+    }),
+  indexCancel: () => invoke<void>('index_cancel'),
+  indexSearch: (query: import('../types').IndexQuery) =>
+    invoke<import('../types').IndexSearchResult>('index_search', { query }),
+  folderSize: (path: string) =>
+    invoke<{ size: number; files: number; dirs: number }>('folder_size', { path }),
+  folderSizeCancel: () => invoke<void>('folder_size_cancel'),
 };
 
 export async function pickDirectory(title = '选择文件夹'): Promise<string | null> {

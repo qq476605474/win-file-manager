@@ -2,8 +2,8 @@
   <n-config-provider
     :theme="theme"
     :theme-overrides="themeOverrides"
-    :locale="zhCN"
-    :date-locale="dateZhCN"
+    :locale="naiveLocale.locale"
+    :date-locale="naiveLocale.date"
   >
     <n-global-style />
     <n-message-provider />
@@ -20,17 +20,50 @@ import {
   NGlobalStyle,
   NMessageProvider,
   darkTheme,
+  dateDeDE,
+  dateEnUS,
+  dateEsES,
+  dateFrFR,
+  dateItIT,
+  dateJaJP,
+  dateKoKR,
   dateZhCN,
+  dateZhTW,
+  deDE,
+  enUS,
+  esES,
+  frFR,
+  itIT,
+  jaJP,
+  koKR,
   zhCN,
+  zhTW,
   type GlobalThemeOverrides,
 } from 'naive-ui';
 import { useSettingsStore } from './stores/settings';
+import { resolveLocale } from './utils/i18n';
 import { getFontFamilyCss, getFontScale } from './utils/font';
 import { getThemePalette, resolveAccent, resolveAccentHover } from './utils/themes';
 import MainLayout from './components/MainLayout.vue';
 
 const settingsStore = useSettingsStore();
 const theme = computed(() => (settingsStore.isDark ? darkTheme : null));
+
+const NAIVE_LOCALES = {
+  'zh-CN': { locale: zhCN, date: dateZhCN },
+  'zh-TW': { locale: zhTW, date: dateZhTW },
+  'en-US': { locale: enUS, date: dateEnUS },
+  fr: { locale: frFR, date: dateFrFR },
+  de: { locale: deDE, date: dateDeDE },
+  it: { locale: itIT, date: dateItIT },
+  es: { locale: esES, date: dateEsES },
+  ja: { locale: jaJP, date: dateJaJP },
+  ko: { locale: koKR, date: dateKoKR },
+} as const;
+
+const naiveLocale = computed(
+  () => NAIVE_LOCALES[resolveLocale(settingsStore.settings.language)]
+);
 
 const palette = computed(() =>
   getThemePalette(settingsStore.settings.colorTheme, settingsStore.isDark)

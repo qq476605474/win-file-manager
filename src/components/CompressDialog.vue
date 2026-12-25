@@ -3,13 +3,13 @@
     :show="ui.compressDialog.visible"
     preset="card"
     title="压缩"
-    style="width: 520px"
+    style="width: 680px; max-width: calc(100vw - 32px)"
     @update:show="(v: boolean) => !v && ui.closeCompress()"
   >
     <div class="compress-body">
-      <div class="compress-row">
+      <div class="compress-row compress-row-format">
         <label>压缩格式</label>
-        <n-radio-group v-model:value="format" size="small">
+        <n-radio-group v-model:value="format" size="small" class="compress-format-group">
           <n-radio-button value="zip">ZIP（兼容性好）</n-radio-button>
           <n-radio-button value="7z">7Z（压缩率更高，需 7zz）</n-radio-button>
           <n-radio-button value="tar.gz">TAR.GZ（Linux 常用）</n-radio-button>

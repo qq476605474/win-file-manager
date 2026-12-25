@@ -30,6 +30,7 @@ export const SHORTCUT_ACTIONS: ShortcutActionDef[] = [
 
   { id: 'selectAll', label: '全选', group: '选择与导航', defaultBindings: ['Mod+A'] },
   { id: 'search', label: '聚焦搜索框', group: '选择与导航', defaultBindings: ['Mod+F', 'Mod+E'] },
+  { id: 'globalSearch', label: '全局文件搜索', group: '选择与导航', defaultBindings: ['Mod+Alt+F'] },
   { id: 'address', label: '编辑地址栏', group: '选择与导航', defaultBindings: ['Mod+L', 'Alt+D'] },
   { id: 'refresh', label: '刷新', group: '选择与导航', defaultBindings: ['F5', 'Mod+R'] },
   { id: 'back', label: '后退', group: '选择与导航', defaultBindings: ['Alt+ArrowLeft', 'Mod+ArrowLeft', 'Backspace'] },

@@ -1147,6 +1147,7 @@ async function onRowContextMenu(e: MouseEvent, row: RowItem) {
     },
     ...(row.isDir
       ? [
+          { label: '分析文件夹占用…', key: 'diskusage', icon: () => icon('archive') },
           {
             label: settingsStore.settings.treePinnedPaths.includes(row.path)
               ? '取消固定目录树'
@@ -1290,6 +1291,9 @@ async function onRowContextMenu(e: MouseEvent, row: RowItem) {
       case 'symlink':
         fs.createSymlink(row.path);
         break;
+      case 'diskusage':
+        ui.openDiskUsage(row.path);
+        break;
       case 'pin':
         if (!settingsStore.settings.pinnedPaths.includes(row.path)) {
           settingsStore.settings.pinnedPaths.push(row.path);
@@ -1428,6 +1432,7 @@ function onBlankContextMenu(e: MouseEvent) {
     { type: 'divider', key: 'd2' },
     { label: '在终端中打开', key: 'terminal', icon: () => icon('terminal') },
     { label: '查找重复文件…', key: 'duplicates', icon: () => icon('copy') },
+    { label: '分析当前文件夹占用…', key: 'diskusage', icon: () => icon('archive') },
     { label: '快捷键速查', key: 'shortcuts', icon: () => icon('info') },
     { label: '属性', key: 'props', icon: () => icon('info') },
   ];
@@ -1463,6 +1468,9 @@ function onBlankContextMenu(e: MouseEvent) {
         break;
       case 'duplicates':
         ui.openDuplicates(t.path);
+        break;
+      case 'diskusage':
+        ui.openDiskUsage(t.path);
         break;
       case 'shortcuts':
         ui.shortcutsVisible = true;

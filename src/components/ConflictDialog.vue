@@ -18,6 +18,7 @@
         <n-button size="tiny" @click="setAll('replace')">全部替换</n-button>
         <n-button size="tiny" @click="setAll('skip')">全部跳过</n-button>
         <n-button size="tiny" @click="setAll('keepBoth')">全部保留两者</n-button>
+        <n-checkbox v-model:checked="rememberDefault" size="small">记住为默认处理方式</n-checkbox>
       </div>
       <div class="conflict-list">
         <div v-for="c in ui.conflict.conflicts" :key="c.source" class="conflict-row">
@@ -47,15 +48,18 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, watch } from 'vue';
-import { NButton, NIcon, NModal, NSelect } from 'naive-ui';
+import { reactive, ref, watch } from 'vue';
+import { NButton, NCheckbox, NIcon, NModal, NSelect } from 'naive-ui';
 import type { ConflictPolicy } from '../types';
 import { useUiStore } from '../stores/ui';
 import { useTransferStore } from '../stores/transfer';
+import { useSettingsStore } from '../stores/settings';
 import { iconComponent } from '../icons';
 
 const ui = useUiStore();
 const transfer = useTransferStore();
+const settingsStore = useSettingsStore();
+const rememberDefault = ref(false);
 const decisions = reactive<Record<string, ConflictPolicy>>({});
 
 const policyOptions: { label: string; value: ConflictPolicy }[] = [
@@ -68,6 +72,7 @@ watch(
   () => ui.conflict,
   (c) => {
     Object.keys(decisions).forEach((k) => delete decisions[k]);
+    rememberDefault.value = false;
     if (c) {
       for (const item of c.conflicts) {
         decisions[item.source] = 'keepBoth';
@@ -90,6 +95,15 @@ function confirm() {
   if (ui.conflict) {
     for (const item of ui.conflict.conflicts) {
       map[item.source] = decisions[item.source] || 'keepBoth';
+    }
+  }
+  if (rememberDefault.value && ui.conflict) {
+    const values = new Set(Object.values(map));
+    if (values.size === 1) {
+      const v = [...values][0];
+      if (v === 'replace' || v === 'skip' || v === 'keepBoth') {
+        settingsStore.settings.conflictPolicy = v;
+      }
     }
   }
   transfer.resolveConflict(map);

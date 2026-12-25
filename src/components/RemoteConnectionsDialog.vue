@@ -23,7 +23,14 @@
           class="remote-item"
         >
           <div class="remote-item-main">
-            <div class="remote-item-name">{{ c.name }}</div>
+            <div class="remote-item-name">
+              <span
+                class="remote-status-dot"
+                :class="remoteStore.statusOf(c.id).status"
+                :title="remoteStatusTitle(c.id)"
+              ></span>
+              {{ c.name }}
+            </div>
             <div class="remote-item-sub">
               <n-tag size="tiny" :bordered="false">{{ c.protocol.toUpperCase() }}</n-tag>
               <span>{{ c.username }}@{{ c.host }}{{ c.share ? '/' + c.share : '' }}</span>
@@ -68,6 +75,16 @@ import { remoteRootPath } from '../utils/remote';
 import type { RemoteConnection } from '../types';
 
 const remoteStore = useRemoteStore();
+
+function remoteStatusTitle(id: string): string {
+  const st = remoteStore.statusOf(id);
+  if (st.status === 'online') {
+    return st.latencyMs > 0 ? `在线 · ${st.latencyMs} ms` : '在线';
+  }
+  if (st.status === 'offline') return st.lastError ? `离线：${st.lastError}` : '离线';
+  if (st.status === 'checking') return '连接中…';
+  return '未检测';
+}
 const fs = useActiveFs();
 const testingId = ref<string | null>(null);
 const duplicatingId = ref<string | null>(null);

@@ -37,7 +37,22 @@
       </n-descriptions-item>
       <n-descriptions-item label="位置">{{ parentOf(p.path) }}</n-descriptions-item>
       <n-descriptions-item label="类型">{{ typeLabel({ isDir: p.isDir, extension: p.extension, name: p.name }) }}</n-descriptions-item>
-      <n-descriptions-item label="大小">{{ p.isDir ? '—' : formatSize(p.size, settingsStore.settings.unit1024) }}</n-descriptions-item>
+      <n-descriptions-item label="大小">
+        <template v-if="p.isDir">
+          <span
+            v-if="folderSize && folderSize.path === p.path && folderSize.loading"
+            class="props-size-loading"
+          >
+            <span class="props-size-spinner"></span>
+            <span>正在计算…</span>
+          </span>
+          <template v-else-if="folderSize && folderSize.path === p.path && folderSize.size != null">
+            {{ formatSize(folderSize.size, settingsStore.settings.unit1024) }}
+          </template>
+          <template v-else>—</template>
+        </template>
+        <template v-else>{{ formatSize(p.size, settingsStore.settings.unit1024) }}</template>
+      </n-descriptions-item>
       <n-descriptions-item v-if="p.isDir" label="包含项目">{{ p.entries }} 项</n-descriptions-item>
       <n-descriptions-item v-if="!p.isDir && p.diskUsage > 0" label="磁盘占用">
         {{ formatSize(p.diskUsage, settingsStore.settings.unit1024) }}
@@ -210,6 +225,38 @@ const title = computed(() =>
 function parentOf(path: string): string {
   return parentPath(path);
 }
+
+const folderSize = ref<{ path: string; loading: boolean; size: number | null } | null>(null);
+let folderSizeToken = 0;
+
+function cancelFolderSize() {
+  folderSizeToken++;
+  if (folderSize.value?.loading) {
+    void api.folderSizeCancel().catch(() => {});
+  }
+  folderSize.value = null;
+}
+
+async function loadFolderSize(path: string) {
+  const token = ++folderSizeToken;
+  folderSize.value = { path, loading: true, size: null };
+  try {
+    const res = await api.folderSize(path);
+    if (token !== folderSizeToken) return;
+    folderSize.value = { path, loading: false, size: res.size };
+  } catch {
+    if (token !== folderSizeToken) return;
+    folderSize.value = { path, loading: false, size: null };
+  }
+}
+
+watch(
+  () => [ui.properties.visible, p.value?.path, p.value?.isDir] as const,
+  ([visible, path, isDir]) => {
+    cancelFolderSize();
+    if (visible && path && isDir) void loadFolderSize(path);
+  }
+);
 
 const hashAlgo = ref('sha256');
 const hashResult = ref('');

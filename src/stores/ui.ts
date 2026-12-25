@@ -63,6 +63,8 @@ export const useUiStore = defineStore('ui', () => {
     paths: [],
     baseDir: '',
   });
+  const diskUsage = ref<{ visible: boolean; root: string }>({ visible: false, root: '' });
+  const globalSearchVisible = ref(false);
   const apps = ref<AppItem[]>([]);
   const appsLoaded = ref(false);
   const addressFocusTick = ref(0);
@@ -202,6 +204,22 @@ export const useUiStore = defineStore('ui', () => {
     checksumDialog.value.visible = false;
   }
 
+  function openDiskUsage(root: string) {
+    diskUsage.value = { visible: true, root: root || '' };
+  }
+
+  function closeDiskUsage() {
+    diskUsage.value.visible = false;
+  }
+
+  function openGlobalSearch() {
+    globalSearchVisible.value = true;
+  }
+
+  function closeGlobalSearch() {
+    globalSearchVisible.value = false;
+  }
+
   function triggerAddressFocus() {
     addressFocusTick.value++;
   }
@@ -282,6 +300,8 @@ export const useUiStore = defineStore('ui', () => {
     shareDialog,
     batchAttrsDialog,
     checksumDialog,
+    diskUsage,
+    globalSearchVisible,
     apps,
     addressFocusTick,
     searchFocusTick,
@@ -309,6 +329,10 @@ export const useUiStore = defineStore('ui', () => {
     closeBatchAttrs,
     openChecksum,
     closeChecksum,
+    openDiskUsage,
+    closeDiskUsage,
+    openGlobalSearch,
+    closeGlobalSearch,
     triggerAddressFocus,
     triggerSearchFocus,
     triggerTabList,

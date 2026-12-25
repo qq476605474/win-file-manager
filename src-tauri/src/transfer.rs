@@ -34,6 +34,14 @@ pub struct Conflict {
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
+pub struct FailedItem {
+    pub source: String,
+    pub name: String,
+    pub error: String,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
 pub struct TransferProgress {
     pub task_id: String,
     pub status: String,
@@ -48,6 +56,7 @@ pub struct TransferProgress {
     pub dest: String,
     pub done_items: usize,
     pub failed_items: usize,
+    pub failed: Vec<FailedItem>,
 }
 
 pub fn plan_transfer(sources: &[String], dest: &str, op: &str) -> Result<Vec<Conflict>, AppError> {
@@ -116,6 +125,7 @@ struct Ctx {
     bytes_total: u64,
     done_items: usize,
     failed_items: usize,
+    failed: Vec<FailedItem>,
     started: Instant,
     last_emit: Instant,
     paused_emitted: bool,
@@ -143,6 +153,7 @@ impl Ctx {
             dest: self.dest.clone(),
             done_items: self.done_items,
             failed_items: self.failed_items,
+            failed: self.failed.clone(),
         };
         let _ = self.app.emit("transfer-progress", payload);
         self.last_emit = Instant::now();
@@ -382,6 +393,7 @@ pub fn start_transfer(
             bytes_total: total_bytes,
             done_items: 0,
             failed_items: 0,
+            failed: Vec::new(),
             started: now,
             last_emit: now,
             paused_emitted: false,
@@ -443,6 +455,11 @@ pub fn start_transfer(
                 Err(e) => {
                     ctx.failed_items += 1;
                     ctx.errors.push(format!("{}: {}", name, e.message));
+                    ctx.failed.push(FailedItem {
+                        source: src_str.clone(),
+                        name: name.clone(),
+                        error: e.message.clone(),
+                    });
                 }
             }
         }

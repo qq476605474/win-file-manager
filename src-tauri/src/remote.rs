@@ -1,9 +1,15 @@
 use crate::fs_util::AppError;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
+use crate::transfer::FailedItem;
+use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter};
 
 /* ---------------- 连接配置存储 ---------------- */
 
@@ -16,6 +22,7 @@ pub struct RemoteConnection {
     pub host: String,
     pub port: u16,
     pub username: String,
+    #[serde(default, skip_serializing)]
     pub password: String,
     #[serde(default)]
     pub share: String,
@@ -31,7 +38,7 @@ pub struct RemoteConnection {
     pub proxy_port: u16,
     #[serde(default)]
     pub proxy_username: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub proxy_password: String,
 }
 
@@ -231,12 +238,125 @@ fn connections_path(data_dir: &Path) -> PathBuf {
     data_dir.join("remote-connections.json")
 }
 
+/* ---------------- 系统钥匙串 / 凭据存储 ---------------- */
+
+const KEYCHAIN_SERVICE: &str = "win-file-manager.remote";
+
+fn fallback_secrets_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("remote-fallback-secrets.json")
+}
+
+fn read_fallback_secrets(data_dir: &Path) -> HashMap<String, String> {
+    fs::read_to_string(fallback_secrets_path(data_dir))
+        .ok()
+        .and_then(|t| serde_json::from_str::<HashMap<String, String>>(&t).ok())
+        .unwrap_or_default()
+}
+
+fn write_fallback_secrets(data_dir: &Path, map: &HashMap<String, String>) -> Result<(), AppError> {
+    fs::create_dir_all(data_dir).map_err(AppError::from)?;
+    let path = fallback_secrets_path(data_dir);
+    if map.is_empty() {
+        let _ = fs::remove_file(&path);
+        return Ok(());
+    }
+    let text = serde_json::to_string_pretty(map).map_err(|e| err("IO_ERROR", e.to_string()))?;
+    fs::write(&path, text).map_err(AppError::from)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
+fn secret_key(id: &str, field: &str) -> String {
+    format!("{}:{}", id, field)
+}
+
+fn keyring_entry(id: &str, field: &str) -> Result<keyring::Entry, keyring::Error> {
+    keyring::Entry::new(KEYCHAIN_SERVICE, &secret_key(id, field))
+}
+
+/// 优先存入系统钥匙串（macOS Keychain / Windows Credential Manager / Linux Secret Service）；
+/// 仅当系统钥匙串不可用（例如无桌面环境的 CI）时退回本地 600 权限凭据文件。
+fn secret_set(data_dir: &Path, id: &str, field: &str, value: &str) -> Result<(), AppError> {
+    let key = secret_key(id, field);
+    if value.is_empty() {
+        if let Ok(entry) = keyring_entry(id, field) {
+            let _ = entry.delete_credential();
+        }
+        let mut map = read_fallback_secrets(data_dir);
+        if map.remove(&key).is_some() {
+            let _ = write_fallback_secrets(data_dir, &map);
+        }
+        return Ok(());
+    }
+    let keychain_ok = keyring_entry(id, field)
+        .and_then(|entry| entry.set_password(value))
+        .is_ok();
+    if keychain_ok {
+        let mut map = read_fallback_secrets(data_dir);
+        if map.remove(&key).is_some() {
+            let _ = write_fallback_secrets(data_dir, &map);
+        }
+        return Ok(());
+    }
+    let mut map = read_fallback_secrets(data_dir);
+    map.insert(key, value.to_string());
+    write_fallback_secrets(data_dir, &map)
+}
+
+fn secret_get(data_dir: &Path, id: &str, field: &str) -> String {
+    if let Ok(entry) = keyring_entry(id, field) {
+        if let Ok(pw) = entry.get_password() {
+            if !pw.is_empty() {
+                return pw;
+            }
+        }
+    }
+    read_fallback_secrets(data_dir)
+        .remove(&secret_key(id, field))
+        .unwrap_or_default()
+}
+
+fn secret_delete(data_dir: &Path, id: &str, field: &str) {
+    if let Ok(entry) = keyring_entry(id, field) {
+        let _ = entry.delete_credential();
+    }
+    let key = secret_key(id, field);
+    let mut map = read_fallback_secrets(data_dir);
+    if map.remove(&key).is_some() {
+        let _ = write_fallback_secrets(data_dir, &map);
+    }
+}
+
 fn load_internal(data_dir: &Path) -> Vec<RemoteConnection> {
     let path = connections_path(data_dir);
     let Ok(text) = fs::read_to_string(&path) else {
         return Vec::new();
     };
-    serde_json::from_str::<Vec<RemoteConnection>>(&text).unwrap_or_default()
+    let mut list = serde_json::from_str::<Vec<RemoteConnection>>(&text).unwrap_or_default();
+    let mut migrated = false;
+    for conn in list.iter_mut() {
+        if !conn.password.is_empty() {
+            let _ = secret_set(data_dir, &conn.id, "password", &conn.password);
+            migrated = true;
+        } else {
+            conn.password = secret_get(data_dir, &conn.id, "password");
+        }
+        if !conn.proxy_password.is_empty() {
+            let _ = secret_set(data_dir, &conn.id, "proxyPassword", &conn.proxy_password);
+            migrated = true;
+        } else {
+            conn.proxy_password = secret_get(data_dir, &conn.id, "proxyPassword");
+        }
+    }
+    // 旧版本明文密码已迁移到系统钥匙串，重写配置文件去掉明文
+    if migrated {
+        let _ = save_internal(data_dir, &list);
+    }
+    list
 }
 
 fn save_internal(data_dir: &Path, list: &[RemoteConnection]) -> Result<(), AppError> {
@@ -332,6 +452,8 @@ pub fn save_connection(
         proxy_username: input.proxy_username.unwrap_or_default().trim().to_string(),
         proxy_password,
     };
+    secret_set(data_dir, &conn.id, "password", &conn.password)?;
+    secret_set(data_dir, &conn.id, "proxyPassword", &conn.proxy_password)?;
     if let Some(i) = existing_idx {
         list[i] = conn.clone();
     } else {
@@ -344,6 +466,8 @@ pub fn save_connection(
 pub fn delete_connection(data_dir: &Path, id: &str) -> Result<(), AppError> {
     let mut list = load_internal(data_dir);
     list.retain(|c| c.id != id);
+    secret_delete(data_dir, id, "password");
+    secret_delete(data_dir, id, "proxyPassword");
     save_internal(data_dir, &list)
 }
 
@@ -365,6 +489,8 @@ pub fn duplicate_connection(
     let mut copy = src;
     copy.id = format!("rc-{}", crate::fs_util::now_millis());
     copy.name = name;
+    let _ = secret_set(data_dir, &copy.id, "password", &copy.password);
+    let _ = secret_set(data_dir, &copy.id, "proxyPassword", &copy.proxy_password);
     let out = copy.public();
     list.push(copy);
     save_internal(data_dir, &list)?;
@@ -1579,6 +1705,14 @@ fn rsync_url(conn: &RemoteConnection, rel: &str) -> Result<String, AppError> {
 }
 
 fn run_rsync(conn: &RemoteConnection, args: &[String]) -> Result<String, AppError> {
+    run_rsync_ctl(conn, args, None)
+}
+
+fn run_rsync_ctl(
+    conn: &RemoteConnection,
+    args: &[String],
+    control: Option<&AtomicU8>,
+) -> Result<String, AppError> {
     use std::io::Read;
     use std::process::{Command, Stdio};
     let mut cmd = Command::new(rsync_bin());
@@ -1611,6 +1745,20 @@ fn run_rsync(conn: &RemoteConnection, args: &[String]) -> Result<String, AppErro
     let started = std::time::Instant::now();
     let timeout = conn.timeout();
     let status = loop {
+        if let Some(ctrl) = control {
+            let v = ctrl.load(Ordering::SeqCst);
+            if v == 2 {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = out_thread.join();
+                let _ = err_thread.join();
+                return Err(err("CANCELLED", "任务已取消"));
+            }
+            if v == 1 {
+                std::thread::sleep(Duration::from_millis(60));
+                continue;
+            }
+        }
         match child.try_wait() {
             Ok(Some(st)) => break st,
             Ok(None) => {
@@ -1775,23 +1923,1054 @@ fn rsync_fetch_temp(conn: &RemoteConnection, rel: &str, cache_dir: &Path) -> Res
     Ok(crate::fs_util::normalize_display_path(&local))
 }
 
+/* ---------------- 远程传输任务（进度 / 取消 / 重试 / 断点续传） ---------------- */
+
+#[derive(Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteTransferRequest {
+    pub id: String,
+    pub op: String, // upload | download
+    pub paths: Vec<String>,
+    pub dest: String,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteTransferProgress {
+    pub task_id: String,
+    pub kind: String,
+    pub status: String,
+    pub op: String,
+    pub connection_id: String,
+    pub connection_name: String,
+    pub protocol: String,
+    pub current_name: String,
+    pub index: usize,
+    pub total: usize,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+    pub speed: f64,
+    pub error: Option<String>,
+    pub dest: String,
+    pub done_items: usize,
+    pub failed_items: usize,
+    pub failed: Vec<FailedItem>,
+}
+
+struct RemoteCtx {
+    app: AppHandle,
+    task_id: String,
+    connection_id: String,
+    connection_name: String,
+    protocol: String,
+    op: String,
+    control: Arc<AtomicU8>,
+    dest: String,
+    total_items: usize,
+    index: usize,
+    current_name: String,
+    bytes_done: u64,
+    bytes_total: u64,
+    done_items: usize,
+    failed_items: usize,
+    failed: Vec<FailedItem>,
+    started: Instant,
+    last_emit: Instant,
+    paused_emitted: bool,
+}
+
+impl RemoteCtx {
+    fn emit(&mut self, status: &str, error: Option<String>) {
+        let elapsed = self.started.elapsed().as_secs_f64().max(0.001);
+        let speed = self.bytes_done as f64 / elapsed;
+        let payload = RemoteTransferProgress {
+            task_id: self.task_id.clone(),
+            kind: "remote".to_string(),
+            status: status.to_string(),
+            op: self.op.clone(),
+            connection_id: self.connection_id.clone(),
+            connection_name: self.connection_name.clone(),
+            protocol: self.protocol.clone(),
+            current_name: self.current_name.clone(),
+            index: self.index,
+            total: self.total_items,
+            bytes_done: self.bytes_done,
+            bytes_total: self.bytes_total,
+            speed,
+            error,
+            dest: self.dest.clone(),
+            done_items: self.done_items,
+            failed_items: self.failed_items,
+            failed: self.failed.clone(),
+        };
+        let _ = self.app.emit("remote-transfer-progress", payload);
+        self.last_emit = Instant::now();
+    }
+
+    fn maybe_emit(&mut self, status: &str) {
+        if self.last_emit.elapsed().as_millis() >= 80 {
+            self.emit(status, None);
+        }
+    }
+
+    fn check(&mut self) -> Result<(), AppError> {
+        loop {
+            let v = self.control.load(Ordering::SeqCst);
+            if v == 2 {
+                return Err(err("CANCELLED", "任务已取消"));
+            }
+            if v == 1 {
+                if !self.paused_emitted {
+                    self.paused_emitted = true;
+                    self.emit("paused", None);
+                }
+                std::thread::sleep(Duration::from_millis(50));
+                continue;
+            }
+            if self.paused_emitted {
+                self.paused_emitted = false;
+                self.emit("running", None);
+            }
+            return Ok(());
+        }
+    }
+
+    fn begin_item(&mut self, index: usize, name: &str) {
+        self.index = index;
+        self.current_name = name.to_string();
+        self.emit("running", None);
+    }
+
+    fn add_bytes(&mut self, n: u64) -> Result<(), AppError> {
+        self.check()?;
+        self.bytes_done += n;
+        self.maybe_emit("running");
+        Ok(())
+    }
+
+    fn item_done(&mut self) {
+        self.done_items += 1;
+        self.emit("running", None);
+    }
+
+    fn item_failed(&mut self, source: &str, name: &str, message: &str) {
+        self.failed_items += 1;
+        self.failed.push(FailedItem {
+            source: source.to_string(),
+            name: name.to_string(),
+            error: message.to_string(),
+        });
+        self.emit("running", None);
+    }
+}
+
+fn local_path_size(p: &Path) -> u64 {
+    let Ok(md) = fs::symlink_metadata(p) else {
+        return 0;
+    };
+    if md.file_type().is_symlink() {
+        return 0;
+    }
+    if md.is_dir() {
+        let mut t = 0u64;
+        if let Ok(rd) = fs::read_dir(p) {
+            for it in rd.flatten() {
+                t += local_path_size(&it.path());
+            }
+        }
+        t
+    } else {
+        md.len()
+    }
+}
+
+fn list_conn(conn: &RemoteConnection, rel: &str) -> Result<Vec<RemoteEntry>, AppError> {
+    match conn.protocol.as_str() {
+        "sftp" => sftp_list(conn, rel),
+        "ftp" | "ftps" => ftp_list(conn, rel),
+        "smb" => smb_list(conn, rel),
+        "rsync" => rsync_list(conn, rel),
+        p => Err(err("INVALID_ARGS", format!("不支持的协议: {}", p))),
+    }
+}
+
+fn estimate_remote_total(conn: &RemoteConnection, rels: &[String]) -> u64 {
+    let mut groups: HashMap<String, Vec<String>> = HashMap::new();
+    for rel in rels {
+        let parent = parent_rel(rel);
+        let name = clean_rel(rel)
+            .trim_start_matches('/')
+            .rsplit('/')
+            .next()
+            .unwrap_or("")
+            .to_string();
+        groups.entry(parent).or_default().push(name);
+    }
+    let mut total = 0u64;
+    for (parent, names) in groups {
+        if let Ok(entries) = list_conn(conn, &parent) {
+            for e in entries {
+                if names.contains(&e.name) {
+                    total += e.size;
+                }
+            }
+        }
+    }
+    total
+}
+
+/* ---- SFTP 任务 ---- */
+
+fn sftp_upload_one_ctx(
+    sftp: &ssh2::Sftp,
+    local: &Path,
+    remote: &Path,
+    ctx: &mut RemoteCtx,
+) -> Result<(), AppError> {
+    let md = fs::metadata(local).map_err(AppError::from)?;
+    if md.is_dir() {
+        let _ = sftp.mkdir(remote, 0o755);
+        let mut items: Vec<_> = fs::read_dir(local)
+            .map_err(AppError::from)?
+            .filter_map(|x| x.ok())
+            .collect();
+        items.sort_by_key(|e| e.file_name());
+        for item in items {
+            ctx.check()?;
+            let child_remote = remote.join(item.file_name());
+            sftp_upload_one_ctx(sftp, &item.path(), &child_remote, ctx)?;
+        }
+        return Ok(());
+    }
+    let total = md.len();
+    let remote_size = sftp.stat(remote).ok().and_then(|s| s.size).unwrap_or(0);
+    let mut src = fs::File::open(local).map_err(AppError::from)?;
+    let mut dst;
+    if remote_size > 0 && remote_size < total {
+        use std::io::{Seek, SeekFrom};
+        src.seek(SeekFrom::Start(remote_size))
+            .map_err(AppError::from)?;
+        dst = sftp
+            .open_mode(
+                remote,
+                ssh2::OpenFlags::WRITE | ssh2::OpenFlags::APPEND | ssh2::OpenFlags::CREATE,
+                0o644,
+                ssh2::OpenType::File,
+            )
+            .map_err(|e| err("REMOTE_ERROR", format!("打开远程文件失败: {}", e)))?;
+        ctx.add_bytes(remote_size)?;
+    } else {
+        dst = sftp
+            .create(remote)
+            .map_err(|e| err("REMOTE_ERROR", format!("创建远程文件失败: {}", e)))?;
+    }
+    let mut buf = vec![0u8; 512 * 1024];
+    loop {
+        ctx.check()?;
+        let n = src.read(&mut buf).map_err(AppError::from)?;
+        if n == 0 {
+            break;
+        }
+        dst.write_all(&buf[..n])
+            .map_err(|e| err("REMOTE_ERROR", format!("上传失败: {}", e)))?;
+        ctx.add_bytes(n as u64)?;
+    }
+    Ok(())
+}
+
+fn sftp_upload_task(
+    conn: &RemoteConnection,
+    local_paths: &[String],
+    rel_dir: &str,
+    ctx: &mut RemoteCtx,
+) -> Result<(), AppError> {
+    let (_sess, sftp) = sftp_connect(conn)?;
+    let dest = combine_root(&conn.root, rel_dir);
+    let _ = sftp.mkdir(Path::new(&dest), 0o755);
+    for (i, lp) in local_paths.iter().enumerate() {
+        ctx.check()?;
+        let local = Path::new(lp);
+        let Some(name) = local.file_name().map(|n| n.to_string_lossy().to_string()) else {
+            continue;
+        };
+        ctx.begin_item(i, &name);
+        let remote = Path::new(&dest).join(&name);
+        match sftp_upload_one_ctx(&sftp, local, &remote, ctx) {
+            Ok(()) => ctx.item_done(),
+            Err(e) if e.code == "CANCELLED" => return Err(e),
+            Err(e) => ctx.item_failed(lp, &name, &e.message),
+        }
+    }
+    Ok(())
+}
+
+fn sftp_download_one_ctx(
+    sftp: &ssh2::Sftp,
+    remote: &Path,
+    local: &Path,
+    ctx: &mut RemoteCtx,
+) -> Result<(), AppError> {
+    let stat = sftp
+        .lstat(remote)
+        .map_err(|e| err("REMOTE_ERROR", format!("读取远程项目失败: {}", e)))?;
+    if stat.is_dir() {
+        fs::create_dir_all(local).map_err(AppError::from)?;
+        let mut items = sftp
+            .readdir(remote)
+            .map_err(|e| err("REMOTE_ERROR", format!("读取远程目录失败: {}", e)))?;
+        items.sort_by(|a, b| a.0.cmp(&b.0));
+        for (child, _) in items {
+            let name = child
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            if name.is_empty() || name == "." || name == ".." {
+                continue;
+            }
+            ctx.check()?;
+            sftp_download_one_ctx(sftp, &child, &local.join(&name), ctx)?;
+        }
+        return Ok(());
+    }
+    if let Some(parent) = local.parent() {
+        fs::create_dir_all(parent).map_err(AppError::from)?;
+    }
+    let remote_size = stat.size.unwrap_or(0);
+    let local_size = fs::metadata(local)
+        .map(|m| if m.is_file() { m.len() } else { 0 })
+        .unwrap_or(0);
+    if remote_size > 0 && local_size == remote_size {
+        ctx.add_bytes(remote_size)?;
+        return Ok(());
+    }
+    let mut src = sftp
+        .open(remote)
+        .map_err(|e| err("REMOTE_ERROR", format!("打开远程文件失败: {}", e)))?;
+    let mut dst;
+    if local_size > 0 && local_size < remote_size {
+        use std::fs::OpenOptions;
+        use std::io::{Seek, SeekFrom};
+        src.seek(SeekFrom::Start(local_size))
+            .map_err(|e| err("REMOTE_ERROR", format!("定位远程文件失败: {}", e)))?;
+        dst = OpenOptions::new()
+            .append(true)
+            .open(local)
+            .map_err(AppError::from)?;
+        ctx.add_bytes(local_size)?;
+    } else {
+        dst = fs::File::create(local).map_err(AppError::from)?;
+    }
+    let mut buf = vec![0u8; 512 * 1024];
+    loop {
+        ctx.check()?;
+        let n = src.read(&mut buf).map_err(AppError::from)?;
+        if n == 0 {
+            break;
+        }
+        dst.write_all(&buf[..n]).map_err(AppError::from)?;
+        ctx.add_bytes(n as u64)?;
+    }
+    Ok(())
+}
+
+fn sftp_download_task(
+    conn: &RemoteConnection,
+    rels: &[String],
+    local_dir: &str,
+    ctx: &mut RemoteCtx,
+) -> Result<(), AppError> {
+    let (_sess, sftp) = sftp_connect(conn)?;
+    let dest = Path::new(local_dir);
+    fs::create_dir_all(dest).map_err(AppError::from)?;
+    for (i, rel) in rels.iter().enumerate() {
+        ctx.check()?;
+        let remote = combine_root(&conn.root, rel);
+        let name = clean_rel(rel)
+            .trim_start_matches('/')
+            .rsplit('/')
+            .next()
+            .unwrap_or("item")
+            .to_string();
+        ctx.begin_item(i, &name);
+        match sftp_download_one_ctx(&sftp, Path::new(&remote), &dest.join(&name), ctx) {
+            Ok(()) => ctx.item_done(),
+            Err(e) if e.code == "CANCELLED" => return Err(e),
+            Err(e) => ctx.item_failed(rel, &name, &e.message),
+        }
+    }
+    Ok(())
+}
+
+/* ---- FTP / FTPS 任务 ---- */
+
+struct CtxReader<'a, R: Read> {
+    inner: R,
+    ctx: &'a mut RemoteCtx,
+}
+
+impl<'a, R: Read> Read for CtxReader<'a, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.ctx
+            .check()
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.message))?;
+        let n = self.inner.read(buf)?;
+        if n > 0 {
+            self.ctx
+                .add_bytes(n as u64)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.message))?;
+        }
+        Ok(n)
+    }
+}
+
+fn ftp_upload_one_ctx(
+    ftp: &mut FtpClient,
+    conn: &RemoteConnection,
+    local: &Path,
+    rel_dir: &str,
+    ctx: &mut RemoteCtx,
+) -> Result<(), AppError> {
+    let md = fs::metadata(local).map_err(AppError::from)?;
+    let name = local
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "item".to_string());
+    let dest_rel = join_rel(rel_dir, &name);
+    if md.is_dir() {
+        let dest_path = ftp_cwd_path(conn, &dest_rel);
+        let _ = ftp.mkdir(&dest_path);
+        let mut items: Vec<_> = fs::read_dir(local)
+            .map_err(AppError::from)?
+            .filter_map(|x| x.ok())
+            .collect();
+        items.sort_by_key(|e| e.file_name());
+        for item in items {
+            ctx.check()?;
+            ftp_upload_one_ctx(ftp, conn, &item.path(), &dest_rel, ctx)?;
+        }
+        return Ok(());
+    }
+    let parent = ftp_cwd_path(conn, rel_dir);
+    ftp_cwd(ftp, &parent)?;
+    let mut file = fs::File::open(local).map_err(AppError::from)?;
+    let mut reader = CtxReader { inner: &mut file, ctx };
+    let res = ftp.put_file(&name, &mut reader);
+    drop(reader);
+    if let Err(e) = res {
+        if ctx.control.load(Ordering::SeqCst) == 2 {
+            return Err(err("CANCELLED", "任务已取消"));
+        }
+        return Err(err("REMOTE_ERROR", format!("上传失败: {}", e)));
+    }
+    Ok(())
+}
+
+fn ftp_upload_task(
+    conn: &RemoteConnection,
+    local_paths: &[String],
+    rel_dir: &str,
+    ctx: &mut RemoteCtx,
+) -> Result<(), AppError> {
+    let mut ftp = ftp_connect(conn)?;
+    let dir = ftp_cwd_path(conn, rel_dir);
+    let _ = ftp.mkdir(&dir);
+    for (i, lp) in local_paths.iter().enumerate() {
+        ctx.check()?;
+        let local = Path::new(lp);
+        let Some(name) = local.file_name().map(|n| n.to_string_lossy().to_string()) else {
+            continue;
+        };
+        ctx.begin_item(i, &name);
+        match ftp_upload_one_ctx(&mut ftp, conn, local, rel_dir, ctx) {
+            Ok(()) => ctx.item_done(),
+            Err(e) if e.code == "CANCELLED" => return Err(e),
+            Err(e) => ctx.item_failed(lp, &name, &e.message),
+        }
+    }
+    let _ = ftp.quit();
+    Ok(())
+}
+
+fn ftp_download_one_ctx(
+    ftp: &mut FtpClient,
+    conn: &RemoteConnection,
+    rel: &str,
+    local: &Path,
+    ctx: &mut RemoteCtx,
+) -> Result<(), AppError> {
+    if let Ok(entries) = ftp_list(conn, rel) {
+        fs::create_dir_all(local).map_err(AppError::from)?;
+        for e in entries {
+            ctx.check()?;
+            ftp_download_one_ctx(ftp, conn, &join_rel(rel, &e.name), &local.join(&e.name), ctx)?;
+        }
+        return Ok(());
+    }
+    let parent = ftp_cwd_path(conn, &parent_rel(rel));
+    let name = clean_rel(rel)
+        .trim_start_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .to_string();
+    ftp_cwd(ftp, &parent)?;
+    if let Some(p) = local.parent() {
+        fs::create_dir_all(p).map_err(AppError::from)?;
+    }
+    let mut out = fs::File::create(local).map_err(AppError::from)?;
+    let result = ftp.retr(&name, |reader| {
+        let mut buf = vec![0u8; 256 * 1024];
+        loop {
+            ctx.check()
+                .map_err(|e| suppaftp::FtpError::ConnectionError(std::io::Error::new(
+                    std::io::ErrorKind::Other,
+                    e.message,
+                )))?;
+            let n = reader.read(&mut buf).map_err(suppaftp::FtpError::ConnectionError)?;
+            if n == 0 {
+                break;
+            }
+            out.write_all(&buf[..n])
+                .map_err(suppaftp::FtpError::ConnectionError)?;
+            ctx.add_bytes(n as u64)
+                .map_err(|e| suppaftp::FtpError::ConnectionError(std::io::Error::new(
+                    std::io::ErrorKind::Other,
+                    e.message,
+                )))?;
+        }
+        Ok(())
+    });
+    if let Err(e) = result {
+        if ctx.control.load(Ordering::SeqCst) == 2 {
+            return Err(err("CANCELLED", "任务已取消"));
+        }
+        return Err(err("REMOTE_ERROR", format!("下载失败: {}", e)));
+    }
+    Ok(())
+}
+
+fn ftp_download_task(
+    conn: &RemoteConnection,
+    rels: &[String],
+    local_dir: &str,
+    ctx: &mut RemoteCtx,
+) -> Result<(), AppError> {
+    let mut ftp = ftp_connect(conn)?;
+    let dest = Path::new(local_dir);
+    fs::create_dir_all(dest).map_err(AppError::from)?;
+    for (i, rel) in rels.iter().enumerate() {
+        ctx.check()?;
+        let name = clean_rel(rel)
+            .trim_start_matches('/')
+            .rsplit('/')
+            .next()
+            .unwrap_or("item")
+            .to_string();
+        ctx.begin_item(i, &name);
+        match ftp_download_one_ctx(&mut ftp, conn, rel, &dest.join(&name), ctx) {
+            Ok(()) => ctx.item_done(),
+            Err(e) if e.code == "CANCELLED" => return Err(e),
+            Err(e) => ctx.item_failed(rel, &name, &e.message),
+        }
+    }
+    let _ = ftp.quit();
+    Ok(())
+}
+
+/* ---- SMB 任务 ---- */
+
+#[async_recursion::async_recursion]
+async fn smb_upload_one_ctx(
+    client: &smb::Client,
+    share: &smb::UncPath,
+    conn: &RemoteConnection,
+    local: &Path,
+    dest_rel: &str,
+    ctx: &mut RemoteCtx,
+) -> Result<(), AppError> {
+    use smb::{CreateOptions, FileAttributes, FileCreateArgs, WriteAt};
+    let md = fs::metadata(local).map_err(AppError::from)?;
+    if md.is_dir() {
+        let args = FileCreateArgs::make_create_new(
+            FileAttributes::new().with_directory(true),
+            CreateOptions::new().with_directory_file(true),
+        );
+        let path = smb_path(conn, share, dest_rel);
+        if let Ok(res) = client.create_file(&path, &args).await {
+            smb_close_resource(res).await;
+        }
+        let mut items: Vec<_> = fs::read_dir(local)
+            .map_err(AppError::from)?
+            .filter_map(|x| x.ok())
+            .collect();
+        items.sort_by_key(|e| e.file_name());
+        for item in items {
+            ctx.check()?;
+            let name = item.file_name().to_string_lossy().to_string();
+            let child_rel = join_rel(dest_rel, &name);
+            smb_upload_one_ctx(client, share, conn, &item.path(), &child_rel, ctx).await?;
+        }
+        return Ok(());
+    }
+    let args = FileCreateArgs::make_create_new(Default::default(), Default::default());
+    let path = smb_path(conn, share, dest_rel);
+    let file = client
+        .create_file(&path, &args)
+        .await
+        .map_err(smb_err)?
+        .unwrap_file();
+    let mut src = fs::File::open(local).map_err(AppError::from)?;
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut offset = 0u64;
+    loop {
+        ctx.check()?;
+        let n = src.read(&mut buf).map_err(AppError::from)?;
+        if n == 0 {
+            break;
+        }
+        file.write_at(&buf[..n], offset).await.map_err(smb_err)?;
+        offset += n as u64;
+        ctx.add_bytes(n as u64)?;
+    }
+    let _ = file.close().await;
+    Ok(())
+}
+
+async fn smb_upload_task(
+    conn: &RemoteConnection,
+    local_paths: &[String],
+    rel_dir: &str,
+    ctx: &mut RemoteCtx,
+) -> Result<(), AppError> {
+    use smb::{CreateOptions, FileAttributes, FileCreateArgs};
+    let (client, share) = smb_connect(conn).await?;
+    let dir_path = smb_path(conn, &share, rel_dir);
+    let args = FileCreateArgs::make_create_new(
+        FileAttributes::new().with_directory(true),
+        CreateOptions::new().with_directory_file(true),
+    );
+    if let Ok(res) = client.create_file(&dir_path, &args).await {
+        smb_close_resource(res).await;
+    }
+    for (i, lp) in local_paths.iter().enumerate() {
+        ctx.check()?;
+        let local = Path::new(lp);
+        let Some(name) = local.file_name().map(|n| n.to_string_lossy().to_string()) else {
+            continue;
+        };
+        ctx.begin_item(i, &name);
+        let dest_rel = join_rel(rel_dir, &name);
+        match smb_upload_one_ctx(&client, &share, conn, local, &dest_rel, ctx).await {
+            Ok(()) => ctx.item_done(),
+            Err(e) if e.code == "CANCELLED" => {
+                let _ = client.close().await;
+                return Err(e);
+            }
+            Err(e) => ctx.item_failed(lp, &name, &e.message),
+        }
+    }
+    let _ = client.close().await;
+    Ok(())
+}
+
+#[async_recursion::async_recursion]
+async fn smb_download_one_ctx(
+    client: &smb::Client,
+    share: &smb::UncPath,
+    conn: &RemoteConnection,
+    rel: &str,
+    local: &Path,
+    ctx: &mut RemoteCtx,
+) -> Result<(), AppError> {
+    use smb::{FileAccessMask, FileCreateArgs, ReadAt};
+    if let Ok(entries) = smb_list_async(conn, rel).await {
+        fs::create_dir_all(local).map_err(AppError::from)?;
+        for e in entries {
+            ctx.check()?;
+            smb_download_one_ctx(client, share, conn, &join_rel(rel, &e.name), &local.join(&e.name), ctx)
+                .await?;
+        }
+        return Ok(());
+    }
+    if let Some(parent) = local.parent() {
+        fs::create_dir_all(parent).map_err(AppError::from)?;
+    }
+    let path = smb_path(conn, share, rel);
+    let args = FileCreateArgs::make_open_existing(FileAccessMask::new().with_generic_read(true));
+    let file = client
+        .create_file(&path, &args)
+        .await
+        .map_err(smb_err)?
+        .unwrap_file();
+    // SMB 支持按偏移读取：若本地已有部分文件则续传
+    let local_size = fs::metadata(local)
+        .map(|m| if m.is_file() { m.len() } else { 0 })
+        .unwrap_or(0);
+    let mut out = if local_size > 0 {
+        use std::fs::OpenOptions;
+        ctx.add_bytes(local_size)?;
+        OpenOptions::new()
+            .append(true)
+            .open(local)
+            .map_err(AppError::from)?
+    } else {
+        fs::File::create(local).map_err(AppError::from)?
+    };
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut offset = local_size;
+    loop {
+        ctx.check()?;
+        let n = file.read_at(&mut buf, offset).await.map_err(smb_err)?;
+        if n == 0 {
+            break;
+        }
+        out.write_all(&buf[..n]).map_err(AppError::from)?;
+        offset += n as u64;
+        ctx.add_bytes(n as u64)?;
+    }
+    let _ = file.close().await;
+    Ok(())
+}
+
+async fn smb_download_task(
+    conn: &RemoteConnection,
+    rels: &[String],
+    local_dir: &str,
+    ctx: &mut RemoteCtx,
+) -> Result<(), AppError> {
+    let (client, share) = smb_connect(conn).await?;
+    let dest = Path::new(local_dir);
+    fs::create_dir_all(dest).map_err(AppError::from)?;
+    for (i, rel) in rels.iter().enumerate() {
+        ctx.check()?;
+        let name = clean_rel(rel)
+            .trim_start_matches('/')
+            .rsplit('/')
+            .next()
+            .unwrap_or("item")
+            .to_string();
+        ctx.begin_item(i, &name);
+        match smb_download_one_ctx(&client, &share, conn, rel, &dest.join(&name), ctx).await {
+            Ok(()) => ctx.item_done(),
+            Err(e) if e.code == "CANCELLED" => {
+                let _ = client.close().await;
+                return Err(e);
+            }
+            Err(e) => ctx.item_failed(rel, &name, &e.message),
+        }
+    }
+    let _ = client.close().await;
+    Ok(())
+}
+
+/* ---- Rsync 任务（支持 --partial 断点续传，按条目进度） ---- */
+
+fn rsync_size_of(conn: &RemoteConnection, rel: &str) -> u64 {
+    let parent = parent_rel(rel);
+    let name = clean_rel(rel)
+        .trim_start_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .to_string();
+    list_conn(conn, &parent)
+        .ok()
+        .and_then(|entries| entries.into_iter().find(|e| e.name == name).map(|e| e.size))
+        .unwrap_or(0)
+}
+
+fn rsync_upload_task(
+    conn: &RemoteConnection,
+    local_paths: &[String],
+    rel_dir: &str,
+    ctx: &mut RemoteCtx,
+) -> Result<(), AppError> {
+    let dest = {
+        let base = rsync_url(conn, rel_dir)?;
+        format!("{}/", base.trim_end_matches('/'))
+    };
+    for (i, lp) in local_paths.iter().enumerate() {
+        ctx.check()?;
+        let local = Path::new(lp);
+        let Some(name) = local.file_name().map(|n| n.to_string_lossy().to_string()) else {
+            continue;
+        };
+        if !local.exists() {
+            continue;
+        }
+        ctx.begin_item(i, &name);
+        let args = if local.is_dir() {
+            let src = format!("{}/", lp.trim_end_matches('/'));
+            let target = format!("{}{}/", dest, name);
+            vec!["-a".into(), "--no-perms".into(), "--partial".into(), src, target]
+        } else {
+            vec!["-a".into(), "--no-perms".into(), "--partial".into(), lp.clone(), dest.clone()]
+        };
+        let size = local_path_size(local);
+        match run_rsync_ctl(conn, &args, Some(ctx.control.as_ref())) {
+            Ok(_) => {
+                if size > 0 {
+                    ctx.add_bytes(size)?;
+                }
+                ctx.item_done();
+            }
+            Err(e) if e.code == "CANCELLED" => return Err(e),
+            Err(e) => ctx.item_failed(lp, &name, &e.message),
+        }
+    }
+    Ok(())
+}
+
+fn rsync_download_task(
+    conn: &RemoteConnection,
+    rels: &[String],
+    local_dir: &str,
+    ctx: &mut RemoteCtx,
+) -> Result<(), AppError> {
+    fs::create_dir_all(local_dir).map_err(AppError::from)?;
+    for (i, rel) in rels.iter().enumerate() {
+        ctx.check()?;
+        let name = clean_rel(rel)
+            .trim_start_matches('/')
+            .rsplit('/')
+            .next()
+            .unwrap_or("item")
+            .to_string();
+        ctx.begin_item(i, &name);
+        let url = rsync_url(conn, rel)?;
+        let args = vec![
+            "-a".into(),
+            "--no-perms".into(),
+            "--partial".into(),
+            url,
+            format!("{}/", local_dir.trim_end_matches('/')),
+        ];
+        let size = rsync_size_of(conn, rel);
+        match run_rsync_ctl(conn, &args, Some(ctx.control.as_ref())) {
+            Ok(_) => {
+                if size > 0 {
+                    ctx.add_bytes(size)?;
+                }
+                ctx.item_done();
+            }
+            Err(e) if e.code == "CANCELLED" => return Err(e),
+            Err(e) => ctx.item_failed(rel, &name, &e.message),
+        }
+    }
+    Ok(())
+}
+
+pub fn start_remote_transfer(
+    app: AppHandle,
+    tasks: Arc<Mutex<HashMap<String, Arc<AtomicU8>>>>,
+    data_dir: &Path,
+    req: RemoteTransferRequest,
+) -> Result<String, AppError> {
+    if req.op != "upload" && req.op != "download" {
+        return Err(err("INVALID_OP", "不支持的远程传输操作"));
+    }
+    if req.paths.is_empty() {
+        return Err(err("INVALID_ARGS", "没有选择文件"));
+    }
+    let conn = get_conn(data_dir, &req.id)?;
+    let task_id = format!("r{}-{}", crate::fs_util::now_millis(), req.paths.len());
+    let control = Arc::new(AtomicU8::new(0));
+    tasks.lock().unwrap().insert(task_id.clone(), control.clone());
+    let total_bytes = if req.op == "upload" {
+        req.paths
+            .iter()
+            .map(|p| local_path_size(Path::new(p)))
+            .sum::<u64>()
+    } else {
+        estimate_remote_total(&conn, &req.paths)
+    };
+    let app_handle = app.clone();
+    let task_id_clone = task_id.clone();
+    let paths = req.paths.clone();
+    let dest = req.dest.clone();
+    let op = req.op.clone();
+    std::thread::spawn(move || {
+        let now = Instant::now();
+        let mut ctx = RemoteCtx {
+            app: app_handle,
+            task_id: task_id_clone.clone(),
+            connection_id: conn.id.clone(),
+            connection_name: conn.name.clone(),
+            protocol: conn.protocol.clone(),
+            op: op.clone(),
+            control,
+            dest: dest.clone(),
+            total_items: paths.len(),
+            index: 0,
+            current_name: String::new(),
+            bytes_done: 0,
+            bytes_total: total_bytes,
+            done_items: 0,
+            failed_items: 0,
+            failed: Vec::new(),
+            started: now,
+            last_emit: now,
+            paused_emitted: false,
+        };
+        ctx.emit("running", None);
+        let is_upload = op == "upload";
+        let result = match conn.protocol.as_str() {
+            "sftp" => {
+                if is_upload {
+                    sftp_upload_task(&conn, &paths, &dest, &mut ctx)
+                } else {
+                    sftp_download_task(&conn, &paths, &dest, &mut ctx)
+                }
+            }
+            "ftp" | "ftps" => {
+                if is_upload {
+                    ftp_upload_task(&conn, &paths, &dest, &mut ctx)
+                } else {
+                    ftp_download_task(&conn, &paths, &dest, &mut ctx)
+                }
+            }
+            "smb" => smb_rt().block_on(async {
+                if is_upload {
+                    smb_upload_task(&conn, &paths, &dest, &mut ctx).await
+                } else {
+                    smb_download_task(&conn, &paths, &dest, &mut ctx).await
+                }
+            }),
+            "rsync" => {
+                if is_upload {
+                    rsync_upload_task(&conn, &paths, &dest, &mut ctx)
+                } else {
+                    rsync_download_task(&conn, &paths, &dest, &mut ctx)
+                }
+            }
+            p => Err(err("INVALID_ARGS", format!("不支持的协议: {}", p))),
+        };
+        match result {
+            Ok(()) => {
+                let status = if ctx.failed_items > 0 { "error" } else { "done" };
+                let error = if ctx.failed.is_empty() {
+                    None
+                } else {
+                    Some(
+                        ctx.failed
+                            .iter()
+                            .take(3)
+                            .map(|f| format!("{}: {}", f.name, f.error))
+                            .collect::<Vec<_>>()
+                            .join("; "),
+                    )
+                };
+                ctx.emit(status, error);
+            }
+            Err(e) if e.code == "CANCELLED" => {
+                ctx.emit("cancelled", None);
+            }
+            Err(e) => {
+                if ctx.failed_items == 0 && ctx.done_items == 0 {
+                    for (i, p) in paths.iter().enumerate() {
+                        let name = Path::new(p)
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_else(|| p.clone());
+                        ctx.index = i;
+                        ctx.failed_items += 1;
+                        ctx.failed.push(FailedItem {
+                            source: p.clone(),
+                            name,
+                            error: e.message.clone(),
+                        });
+                    }
+                }
+                ctx.emit("error", Some(e.message));
+            }
+        }
+        tasks.lock().unwrap().remove(&task_id_clone);
+    });
+    Ok(task_id)
+}
+
 /* ---------------- 统一入口 ---------------- */
 
-pub fn test_connection(data_dir: &Path, id: &str) -> Result<String, AppError> {
+fn is_transient_error(e: &AppError) -> bool {
+    if matches!(
+        e.code.as_str(),
+        "CANCELLED" | "UNSUPPORTED" | "INVALID_ARGS" | "INVALID_NAME" | "INVALID_OP"
+            | "NOT_FOUND" | "NOT_A_DIRECTORY" | "REMOTE_AUTH"
+    ) {
+        return false;
+    }
+    let lower = e.message.to_lowercase();
+    [
+        "timed out",
+        "timeout",
+        "超时",
+        "connection",
+        "连接",
+        "eof",
+        "closed",
+        "reset",
+        "broken pipe",
+        "已关闭",
+        "断开",
+    ]
+    .iter()
+    .any(|k| lower.contains(k))
+}
+
+/// 网络类瞬时错误自动重连并重试一次
+fn with_retry<T, F: FnMut() -> Result<T, AppError>>(mut f: F) -> Result<T, AppError> {
+    match f() {
+        Ok(v) => Ok(v),
+        Err(e) => {
+            if is_transient_error(&e) {
+                std::thread::sleep(Duration::from_millis(350));
+                f()
+            } else {
+                Err(e)
+            }
+        }
+    }
+}
+
+/// 轻量连接探测，用于连接保活与状态指示
+pub fn ping_connection(data_dir: &Path, id: &str) -> Result<u64, AppError> {
     let conn = get_conn(data_dir, id)?;
+    let started = Instant::now();
+    match conn.protocol.as_str() {
+        "sftp" => {
+            let (_sess, _sftp) = sftp_connect(&conn)?;
+        }
+        "ftp" | "ftps" => {
+            let mut ftp = ftp_connect(&conn)?;
+            let _ = ftp.noop();
+            let _ = ftp.quit();
+        }
+        "smb" => {
+            smb_rt().block_on(async {
+                let (client, _share) = smb_connect(&conn).await?;
+                let _ = client.close().await;
+                Ok::<(), AppError>(())
+            })?;
+        }
+        "rsync" => {
+            let (host, port) = rsync_endpoint(&conn)?;
+            let addr = resolve_socket(&host, port).map_err(AppError::from)?;
+            let _ = std::net::TcpStream::connect_timeout(&addr, conn.timeout())
+                .map_err(AppError::from)?;
+        }
+        p => return Err(err("INVALID_ARGS", format!("不支持的协议: {}", p))),
+    }
+    Ok(started.elapsed().as_millis() as u64)
+}
+
+pub fn test_connection(data_dir: &Path, id: &str) -> Result<String, AppError> {
     let entries = list_dir(data_dir, id, "/")?;
     Ok(format!("{} 个条目", entries.len()))
 }
 
 pub fn list_dir(data_dir: &Path, id: &str, rel: &str) -> Result<Vec<RemoteEntry>, AppError> {
     let conn = get_conn(data_dir, id)?;
-    match conn.protocol.as_str() {
-        "sftp" => sftp_list(&conn, rel),
-        "ftp" | "ftps" => ftp_list(&conn, rel),
-        "smb" => smb_list(&conn, rel),
-        "rsync" => rsync_list(&conn, rel),
-        p => Err(err("INVALID_ARGS", format!("不支持的协议: {}", p))),
-    }
+    with_retry(|| list_conn(&conn, rel))
 }
 
 pub fn create_dir(data_dir: &Path, id: &str, parent_rel: &str, name: &str) -> Result<(), AppError> {
@@ -1800,13 +2979,13 @@ pub fn create_dir(data_dir: &Path, id: &str, parent_rel: &str, name: &str) -> Re
         return Err(err("INVALID_ARGS", "文件夹名称不能为空"));
     }
     let rel = join_rel(parent_rel, name.trim());
-    match conn.protocol.as_str() {
+    with_retry(|| match conn.protocol.as_str() {
         "sftp" => sftp_create_dir(&conn, &rel),
         "ftp" | "ftps" => ftp_create_dir(&conn, &rel),
         "smb" => smb_create_dir(&conn, &rel),
         "rsync" => rsync_unsupported("新建文件夹"),
         p => Err(err("INVALID_ARGS", format!("不支持的协议: {}", p))),
-    }
+    })
 }
 
 pub fn rename(data_dir: &Path, id: &str, rel: &str, new_name: &str) -> Result<(), AppError> {
@@ -1825,13 +3004,13 @@ pub fn rename(data_dir: &Path, id: &str, rel: &str, new_name: &str) -> Result<()
 
 pub fn delete(data_dir: &Path, id: &str, rels: &[String]) -> Result<(), AppError> {
     let conn = get_conn(data_dir, id)?;
-    match conn.protocol.as_str() {
+    with_retry(|| match conn.protocol.as_str() {
         "sftp" => sftp_delete(&conn, rels),
         "ftp" | "ftps" => ftp_delete(&conn, rels),
         "smb" => smb_delete(&conn, rels),
         "rsync" => rsync_unsupported("删除"),
         p => Err(err("INVALID_ARGS", format!("不支持的协议: {}", p))),
-    }
+    })
 }
 
 pub fn upload(
@@ -1869,13 +3048,13 @@ pub fn download(
 pub fn fetch_temp(data_dir: &Path, id: &str, rel: &str) -> Result<String, AppError> {
     let conn = get_conn(data_dir, id)?;
     let cache_dir = data_dir;
-    match conn.protocol.as_str() {
+    with_retry(|| match conn.protocol.as_str() {
         "sftp" => sftp_fetch_temp(&conn, rel, cache_dir),
         "ftp" | "ftps" => ftp_fetch_temp(&conn, rel, cache_dir),
         "smb" => smb_fetch_temp(&conn, rel, cache_dir),
         "rsync" => rsync_fetch_temp(&conn, rel, cache_dir),
         p => Err(err("INVALID_ARGS", format!("不支持的协议: {}", p))),
-    }
+    })
 }
 
 #[allow(dead_code)]
@@ -1886,6 +3065,50 @@ fn _keep_parent_used(_: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn credentials_not_stored_plaintext_and_roundtrip() {
+        let data_dir = std::env::temp_dir().join(format!(
+            "fm-remote-secret-test-{}",
+            crate::fs_util::now_millis()
+        ));
+        fs::create_dir_all(&data_dir).unwrap();
+        let saved = save_connection(
+            &data_dir,
+            RemoteConnectionInput {
+                id: None,
+                name: "Secret Test".to_string(),
+                protocol: "sftp".to_string(),
+                host: "127.0.0.1".to_string(),
+                port: Some(22),
+                username: "u".to_string(),
+                password: Some("super-secret-password".to_string()),
+                share: String::new(),
+                root: String::new(),
+                timeout_seconds: Some(15),
+                proxy_type: None,
+                proxy_host: None,
+                proxy_port: None,
+                proxy_username: None,
+                proxy_password: Some("super-secret-proxy".to_string()),
+            },
+        )
+        .unwrap();
+        let text = fs::read_to_string(connections_path(&data_dir)).unwrap();
+        assert!(!text.contains("super-secret-password"));
+        assert!(!text.contains("super-secret-proxy"));
+        let loaded = load_internal(&data_dir);
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].password, "super-secret-password");
+        assert_eq!(loaded[0].proxy_password, "super-secret-proxy");
+        let dup = duplicate_connection(&data_dir, &saved.id).unwrap();
+        let loaded2 = load_internal(&data_dir);
+        let copy = loaded2.iter().find(|c| c.id == dup.id).unwrap();
+        assert_eq!(copy.password, "super-secret-password");
+        delete_connection(&data_dir, &saved.id).unwrap();
+        delete_connection(&data_dir, &dup.id).unwrap();
+        let _ = fs::remove_dir_all(&data_dir);
+    }
 
     /// 实机联调测试；需要设置 WINFILE_REMOTE_HOST/USER/PASS 环境变量后手动运行：
     /// cargo test remote::tests::live_remote_smoke -- --ignored --nocapture

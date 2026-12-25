@@ -25,6 +25,7 @@ export const DEFAULT_SETTINGS: Settings = {
   previewWidth: 320,
   transferAutoClose: true,
   transferAutoCloseDelay: 5000,
+  conflictPolicy: 'ask',
   recentPaths: [],
   recentFiles: [],
   accentColor: '#2563eb',
@@ -122,6 +123,9 @@ export const useSettingsStore = defineStore('settings', () => {
             typeof raw.transferAutoCloseDelay === 'number' && raw.transferAutoCloseDelay > 0
               ? raw.transferAutoCloseDelay
               : DEFAULT_SETTINGS.transferAutoCloseDelay,
+          conflictPolicy: ['replace', 'skip', 'keepBoth'].includes(raw.conflictPolicy as string)
+            ? (raw.conflictPolicy as Settings['conflictPolicy'])
+            : 'ask',
           recentPaths: Array.isArray(raw.recentPaths) ? raw.recentPaths : [],
           recentFiles: Array.isArray(raw.recentFiles) ? raw.recentFiles : [],
           colorTheme: isColorThemeValue(raw.colorTheme) ? raw.colorTheme : 'win11',

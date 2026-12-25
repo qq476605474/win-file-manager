@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use crate::history::History;
+use crate::index::IndexState;
 use crate::trash::TrashEntry;
 
 pub struct ClipState {
@@ -25,6 +26,9 @@ pub struct AppState {
     pub quicklook_path: Mutex<Option<String>>,
     pub state_file_lock: Mutex<()>,
     pub settings_lock: Mutex<()>,
+    pub disk_cancel: Mutex<Option<Arc<AtomicBool>>>,
+    pub folder_size_cancel: Mutex<Option<Arc<AtomicBool>>>,
+    pub index: Arc<IndexState>,
 }
 
 impl AppState {
@@ -50,6 +54,13 @@ impl AppState {
             quicklook_path: Mutex::new(None),
             state_file_lock: Mutex::new(()),
             settings_lock: Mutex::new(()),
+            disk_cancel: Mutex::new(None),
+            folder_size_cancel: Mutex::new(None),
+            index: Arc::new(IndexState::new(
+                dirs::data_local_dir()
+                    .unwrap_or_else(|| PathBuf::from("."))
+                    .join("win-file-manager"),
+            )),
         }
     }
 }

@@ -9,10 +9,10 @@
         v-for="it in railItems"
         :key="it.path"
         class="rail-btn"
-        :class="{ active: activePlaceKey === it.path }"
+        :class="{ active: navSource === 'quick' && activePlaceKey === it.path }"
         :title="it.name"
         :data-drop-path="dropPathFor(it.path)"
-        @click="fs.navigate(it.path)"
+        @click="navigateFrom('quick', it.path)"
         @contextmenu.prevent="onPlaceContext($event, it.path)"
       >
         <n-icon :size="18" :component="iconComponent(it.icon)" />
@@ -21,10 +21,10 @@
         v-for="c in settingsStore.settings.sidebarShowRemote ? remoteStore.connections : []"
         :key="'rail-remote-' + c.id"
         class="rail-btn"
-        :class="{ active: activeRemoteId === c.id }"
+        :class="{ active: navSource === 'remote' && activeRemoteId === c.id }"
         :title="c.name"
         :data-drop-path="remoteRootPath(c.id)"
-        @click="fs.navigate(remoteRootPath(c.id))"
+        @click="navigateFrom('remote', remoteRootPath(c.id))"
         @contextmenu.prevent="onRemoteContext($event, c)"
       >
         <n-icon :size="18" :component="iconComponent('network')" />
@@ -38,7 +38,7 @@
         <div class="side-section-title">快速访问</div>
         <n-menu
           :options="quickOptions"
-          :value="activePlaceKey"
+          :value="navSource === 'quick' ? activePlaceKey : null"
           :render-label="renderQuickLabel"
           :indent="14"
           :root-indent="12"
@@ -54,10 +54,10 @@
             v-for="it in grp.items"
             :key="grp.id + ':' + it.path"
             class="side-item side-group-item"
-            :class="{ active: fs.activeTab?.path === it.path }"
+            :class="{ active: navSource === 'group' && fs.activeTab?.path === it.path }"
             :title="it.path"
             :data-drop-path="dropPathFor(it.path)"
-            @click="fs.navigate(it.path)"
+            @click="navigateFrom('group', it.path)"
             @contextmenu.prevent.stop="onGroupItemContext($event, grp.id, it.path)"
           >
             <n-icon :size="15" :component="iconComponent('folder')" />
@@ -79,14 +79,19 @@
           v-for="c in remoteConnections"
           :key="'remote-' + c.id"
           class="cloud-item remote-item"
-          :class="{ active: activeRemoteId === c.id }"
+          :class="{ active: navSource === 'remote' && activeRemoteId === c.id }"
           :data-drop-path="remoteRootPath(c.id)"
           :title="`${c.protocol}://${c.host}${c.share ? '/' + c.share : ''}${c.root || ''}`"
-          @click="fs.navigate(remoteRootPath(c.id))"
+          @click="navigateFrom('remote', remoteRootPath(c.id))"
           @contextmenu.prevent="onRemoteContext($event, c)"
         >
           <n-icon :size="15" :component="iconComponent('network')" />
           <span class="side-label">{{ c.name }}</span>
+          <span
+            class="remote-status-dot"
+            :class="remoteStore.statusOf(c.id).status"
+            :title="remoteStatusTitle(c.id)"
+          ></span>
         </div>
       </template>
 
@@ -97,11 +102,11 @@
             v-for="pl in cloudPlaces"
             :key="'cloud-' + pl.path"
             class="cloud-item"
-            :class="{ active: activeCloudPath === pl.path }"
+            :class="{ active: navSource === 'cloud' && fs.activeTab?.path === pl.path }"
             :data-drop-path="dropPathFor(pl.path)"
             :title="pl.path"
-            @click="fs.navigate(pl.path)"
-            @contextmenu.prevent="onPlaceContext($event, pl.path)"
+            @click="navigateFrom('cloud', pl.path)"
+            @contextmenu.prevent="onPlaceContext($event, pl.path, 'cloud')"
           >
             <n-icon :size="15" :component="iconComponent(pl.icon)" />
             <span class="side-label">{{ pl.name }}</span>
@@ -121,7 +126,7 @@
             class="recent-item"
             :data-drop-path="p"
             :title="p"
-            @click="fs.navigate(p)"
+            @click="navigateFrom('recent', p)"
             @contextmenu.prevent="onRecentContext($event, p, 'path')"
           >
             <n-icon :size="15" :component="iconComponent('folder')" />
@@ -158,7 +163,7 @@
             block-line
             :data="treeData"
             :on-load="onLoadTree"
-            :selected-keys="selectedTreeKeys"
+            :selected-keys="[]"
             :default-expanded-keys="[]"
             :render-label="renderTreeLabel as any"
             :cancelable="false"
@@ -174,9 +179,9 @@
           v-for="v in fs.sidebar.volumes"
           :key="v.path"
           class="volume-item"
-          :class="{ active: activeVolumePath === v.path }"
+          :class="{ active: navSource === 'volume' && activeVolumePath === v.path }"
           :data-drop-path="v.path"
-          @click="fs.navigate(v.path)"
+          @click="navigateFrom('volume', v.path)"
           @contextmenu.prevent="onVolumeContext($event, v.path)"
         >
           <div class="volume-head">
@@ -257,12 +262,6 @@ const cloudPlaces = computed(() =>
   allCloudPlaces.value.filter((x) => matchesSide(x.name, x.path))
 );
 
-const activeCloudPath = computed(() => {
-  const p = fs.activeTab?.path || '';
-  const hit = allCloudPlaces.value.find((x) => x.path === p);
-  return hit ? hit.path : null;
-});
-
 const railItems = computed(() => {
   const pinned = settingsStore.settings.pinnedPaths;
   const hidden = new Set(settingsStore.settings.quickAccessHidden || []);
@@ -302,6 +301,63 @@ const activeRemoteId = computed(() => {
   return parseRemotePath(p)?.connectionId || null;
 });
 
+// 侧边栏高亮只跟随用户实际点击的区块，避免同一路径在快速访问/目录树/位置中同时亮起
+type SidebarNavSource =
+  | 'quick'
+  | 'group'
+  | 'remote'
+  | 'cloud'
+  | 'recent'
+  | 'tree'
+  | 'volume'
+  | 'other';
+const navSource = ref<SidebarNavSource>('other');
+let pendingNav: { source: SidebarNavSource; path: string } | null = null;
+
+function normalizeNavPath(p: string): string {
+  return p.length > 1 ? p.replace(/\/+$/, '') : p;
+}
+
+async function navigateFrom(
+  source: SidebarNavSource,
+  path: string,
+  opts?: { newTab?: boolean; replace?: boolean }
+) {
+  navSource.value = source;
+  pendingNav = { source, path };
+  try {
+    await fs.navigate(path, opts);
+  } finally {
+    if (pendingNav && pendingNav.path === path) pendingNav = null;
+  }
+}
+
+watch(
+  () => fs.activeTab?.path,
+  (p) => {
+    if (
+      pendingNav &&
+      p &&
+      normalizeNavPath(p) === normalizeNavPath(pendingNav.path)
+    ) {
+      navSource.value = pendingNav.source;
+    } else {
+      navSource.value = 'other';
+    }
+    pendingNav = null;
+  }
+);
+
+function remoteStatusTitle(id: string): string {
+  const st = remoteStore.statusOf(id);
+  if (st.status === 'online') {
+    return st.latencyMs > 0 ? `在线 · ${st.latencyMs} ms` : '在线';
+  }
+  if (st.status === 'offline') return st.lastError ? `离线：${st.lastError}` : '离线';
+  if (st.status === 'checking') return '连接中…';
+  return '未检测';
+}
+
 function onRemoteContext(e: MouseEvent, c: import('../types').RemoteConnection) {
   const options = [
     { label: '打开', key: 'open' },
@@ -311,7 +367,7 @@ function onRemoteContext(e: MouseEvent, c: import('../types').RemoteConnection) 
     { label: '删除连接', key: 'delete' },
   ];
   ui.openContextMenu(e, options, async (key) => {
-    if (key === 'open') fs.navigate(remoteRootPath(c.id));
+    if (key === 'open') void navigateFrom('remote', remoteRootPath(c.id));
     else if (key === 'edit') remoteStore.openEditor('edit', c);
     else if (key === 'test') {
       try {
@@ -367,7 +423,7 @@ function onGroupItemContext(e: MouseEvent, groupId: string, path: string) {
     { label: '属性', key: 'props' },
   ];
   ui.openContextMenu(e, options, (key) => {
-    if (key === 'newtab') fs.navigate(path, { newTab: true });
+    if (key === 'newtab') void navigateFrom('group', path, { newTab: true });
     else if (key === 'remove') {
       const group = (settingsStore.settings.sidebarGroups || []).find((g) => g.id === groupId);
       if (group) group.paths = group.paths.filter((p) => p !== path);
@@ -422,7 +478,7 @@ function renderQuickLabel(option: MenuOption): VNodeChild {
     {
       class: 'side-item',
       'data-drop-path': key.endsWith('://') ? undefined : key,
-      onContextmenu: (e: MouseEvent) => onPlaceContext(e, key),
+      onContextmenu: (e: MouseEvent) => onPlaceContext(e, key, 'quick'),
     },
     [
       h(NIcon, {
@@ -434,7 +490,7 @@ function renderQuickLabel(option: MenuOption): VNodeChild {
   );
 }
 
-function onPlaceContext(e: MouseEvent, path: string) {
+function onPlaceContext(e: MouseEvent, path: string, source: 'quick' | 'cloud' = 'quick') {
   e.preventDefault();
   e.stopPropagation();
   const pinned = settingsStore.settings.pinnedPaths.includes(path);
@@ -453,7 +509,7 @@ function onPlaceContext(e: MouseEvent, path: string) {
         ]),
   ];
   ui.openContextMenu(e, options, async (key) => {
-    if (key === 'newtab') fs.navigate(path, { newTab: true });
+    if (key === 'newtab') void navigateFrom(source, path, { newTab: true });
     else if (key === 'pin') {
       if (!settingsStore.settings.pinnedPaths.includes(path)) {
         settingsStore.settings.pinnedPaths.push(path);
@@ -474,13 +530,18 @@ function onPlaceContext(e: MouseEvent, path: string) {
   });
 }
 
-function onVolumeContext(e: MouseEvent, path: string) {
+function onVolumeContext(
+  e: MouseEvent,
+  path: string,
+  source: 'volume' | 'tree' = 'volume'
+) {
   const pinned = settingsStore.settings.pinnedPaths.includes(path);
   const options = [
     { label: '在新标签页中打开', key: 'newtab', icon: () => icon('newWindow') },
     pinned
       ? { label: '取消固定快速访问', key: 'unpin', icon: () => icon('pin') }
       : { label: '固定到快速访问', key: 'pin', icon: () => icon('pin') },
+    { label: '分析磁盘占用…', key: 'diskusage', icon: () => icon('archive') },
     { label: '在 Finder 中显示', key: 'reveal', icon: () => icon('link') },
     { label: '在终端中打开', key: 'terminal', icon: () => icon('terminal') },
     ...(path !== '/' && path.startsWith('/Volumes/')
@@ -490,7 +551,7 @@ function onVolumeContext(e: MouseEvent, path: string) {
     { label: '属性', key: 'props', icon: () => icon('info') },
   ];
   ui.openContextMenu(e, options, (key) => {
-    if (key === 'newtab') fs.navigate(path, { newTab: true });
+    if (key === 'newtab') void navigateFrom(source, path, { newTab: true });
     else if (key === 'pin') {
       if (!settingsStore.settings.pinnedPaths.includes(path)) {
         settingsStore.settings.pinnedPaths.push(path);
@@ -503,11 +564,12 @@ function onVolumeContext(e: MouseEvent, path: string) {
     else if (key === 'terminal') fs.openTerminal(path);
     else if (key === 'eject') fs.ejectVolume(path);
     else if (key === 'props') ui.openProperties(path);
+    else if (key === 'diskusage') ui.openDiskUsage(path);
   });
 }
 
 function onNav(key: string) {
-  fs.navigate(key);
+  void navigateFrom('quick', key);
 }
 
 const recentPaths = computed(() =>
@@ -641,7 +703,7 @@ function onTreeNodeContext(e: MouseEvent, path: string) {
   e.preventDefault();
   e.stopPropagation();
   if (path === '/') {
-    onVolumeContext(e, path);
+    onVolumeContext(e, path, 'tree');
     return;
   }
   const pinned = isTreePinned(path);
@@ -657,7 +719,7 @@ function onTreeNodeContext(e: MouseEvent, path: string) {
     { label: '属性', key: 'props', icon: () => icon('info') },
   ];
   ui.openContextMenu(e, options, async (key) => {
-    if (key === 'newtab') fs.navigate(path, { newTab: true });
+    if (key === 'newtab') void navigateFrom('tree', path, { newTab: true });
     else if (key === 'pin' || key === 'unpin') toggleTreePinned(path);
     else if (key === 'reveal') fs.revealInFinder(path);
     else if (key === 'terminal') fs.openTerminal(path);
@@ -670,19 +732,6 @@ function onTreeNodeContext(e: MouseEvent, path: string) {
     } else if (key === 'props') ui.openProperties(path);
   });
 }
-
-const selectedTreeKeys = computed(() => {
-  const p = fs.activeTab?.path;
-  if (!p || p === TRASH_PATH || isRemotePath(p)) return [];
-  let match: TreeRootEntry | null = null;
-  for (const r of treeRoots.value) {
-    const hit = r.path === '/' ? p.startsWith('/') : p === r.path || p.startsWith(r.path + '/');
-    if (!hit) continue;
-    if (!match || r.path.length > match.path.length) match = r;
-  }
-  if (!match) return [];
-  return [treeNodeKey(match.prefix, p)];
-});
 
 async function onLoadTree(node: TreeOption) {
   const prefix = treePrefixFromKey(node.key as string);
@@ -702,6 +751,11 @@ async function onLoadTree(node: TreeOption) {
   }
 }
 
+const activeTreePath = computed(() => {
+  const p = fs.activeTab?.path;
+  return p && p !== TRASH_PATH && !isRemotePath(p) ? p : '';
+});
+
 function renderTreeLabel(props: any): VNodeChild {
   const node = (props?.option ?? props?.node ?? props) as TreeOption;
   const key = String(node.key);
@@ -712,7 +766,11 @@ function renderTreeLabel(props: any): VNodeChild {
   return h(
     'div',
     {
-      class: 'side-item tree-item',
+      class: [
+        'side-item',
+        'tree-item',
+        path === activeTreePath.value && navSource.value === 'tree' ? 'active' : '',
+      ],
       'data-drop-path': path,
       title: path,
       onContextmenu: (e: MouseEvent) => onTreeNodeContext(e, path),
@@ -730,7 +788,7 @@ function renderTreeLabel(props: any): VNodeChild {
 function onTreeSelect(keys: Array<string | number>) {
   const k = keys[0];
   if (k === undefined) return;
-  fs.navigate(treePathFromKey(k));
+  void navigateFrom('tree', treePathFromKey(k));
 }
 
 // 清理已经不存在的固定路径（文件夹被删除或外接卷拔掉后自动从左侧列表移除）
