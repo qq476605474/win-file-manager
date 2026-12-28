@@ -1065,7 +1065,7 @@ Object.assign(EN, {
     'No remote connections yet. Click "New connection" to add an SFTP / FTP / SMB / Rsync remote folder.',
   '新建远程连接': 'New Remote Connection',
   '编辑远程连接': 'Edit Remote Connection',
-  '复制': 'Duplicate',
+  '复制连接': 'Duplicate',
   '基本设置': 'Basic settings',
   '超时与代理': 'Timeout & proxy',
   '连接超时（秒）': 'Connection timeout (seconds)',
@@ -1203,7 +1203,289 @@ Object.assign(EN, {
   '展开子文件夹': 'Expand subfolders',
   '收起': 'Collapse',
 });
+Object.assign(EN, {
+  "文件夹对比": "Folder Compare",
+  "文件夹对比…": "Folder Compare…",
+  "比较所选的两个文件夹": "Compare selected folders",
+  "文本对比": "Text Compare",
+  "文本对比…": "Text Compare…",
+  "左侧": "Left",
+  "右侧": "Right",
+  "选择或输入左侧文件夹路径": "Choose or enter the left folder path",
+  "选择或输入右侧文件夹路径": "Choose or enter the right folder path",
+  "浏览…": "Browse…",
+  "交换左右": "Swap sides",
+  "包含子文件夹": "Include subfolders",
+  "包含隐藏项": "Include hidden items",
+  "仅显示差异": "Show differences only",
+  "筛选相对路径…": "Filter relative paths…",
+  "取消对比": "Cancel comparison",
+  "开始对比": "Start comparing",
+  "仅左侧": "Left only",
+  "仅右侧": "Right only",
+  "内容不同": "Content differs",
+  "类型不同": "Type differs",
+  "相同": "Same",
+  "全选差异": "Select all differences",
+  "清除选择": "Clear selection",
+  "← 复制所选到左侧": "← Copy selected to left",
+  "复制所选到右侧 →": "Copy selected to right →",
+  "选择左右两个文件夹后点击“开始对比”": "Choose left and right folders, then click \"Start comparing\"",
+  "正在对比…": "Comparing…",
+  "尚未开始对比": "Comparison not started",
+  "两个文件夹内容完全相同": "Both folders are identical",
+  "没有项目": "No items",
+  "左侧大小": "Left size",
+  "右侧大小": "Right size",
+  "相对路径": "Relative path",
+  "状态": "Status",
+  "一侧为文件，一侧为文件夹": "File on one side, folder on the other",
+  "复制到左侧（采用右侧）": "Copy to left (use right)",
+  "右侧没有可复制的项目": "No item on the right to copy",
+  "复制到右侧（采用左侧）": "Copy to right (use left)",
+  "左侧没有可复制的项目": "No item on the left to copy",
+  "双击文本文件可打开左右文本对比并合并；点击行内箭头可直接同步单个差异项。": "Double-click a text file to open side-by-side text comparison and merge; click the arrows in a row to sync a single item.",
+  "请选择左右两个文件夹": "Choose both left and right folders",
+  "所选项目在左侧均不存在，无法复制到右侧": "None of the selected items exist on the left; cannot copy to the right",
+  "所选项目在右侧均不存在，无法复制到左侧": "None of the selected items exist on the right; cannot copy to the left",
+  "选择左侧文件夹": "Choose left folder",
+  "选择右侧文件夹": "Choose right folder",
+  "一侧为文件、另一侧为文件夹，无法打开文本对比": "One side is a file and the other is a folder; text comparison is unavailable",
+  "该文件不是文本文件，无法进行文本对比": "This file is not a text file; text comparison is unavailable",
+  "复制到{side}": "Copy to {side}",
+  "确定将所选的 {n} 个项目复制到{side}吗？{side}中的同名文件将被覆盖{skipped}。": "Copy the {n} selected items to {side}? Files with the same name in {side} will be overwritten{skipped}.",
+  "；另有 {n} 项在来源侧不存在，将跳过": "; {n} more item(s) do not exist on the source side and will be skipped",
+  "已复制 {copied} 项，{failed} 项失败：{error}": "Copied {copied} item(s); {failed} failed: {error}",
+  "已复制 {n} 项到{side}": "Copied {n} item(s) to {side}",
+  "部分位置无法读取（{n}）": "Some locations could not be read ({n})",
+  "合并": "Merge",
+  "（无路径）": "(No path)",
+  "文件不存在": "File does not exist",
+  "● 未保存": "● Unsaved",
+  "保存左侧": "Save left",
+  "保存右侧": "Save right",
+  "正在读取文件…": "Reading files…",
+  "两侧内容一致": "Content is identical",
+  "上一处": "Previous",
+  "下一处": "Next",
+  "上一处差异": "Previous difference",
+  "下一处差异": "Next difference",
+  "忽略行尾空白": "Ignore trailing whitespace",
+  "忽略大小写": "Ignore case",
+  "撤销合并": "Undo merge",
+  "撤销上一次合并": "Undo last merge",
+  "← 全部采用右侧": "← Use right for all",
+  "全部采用左侧 →": "Use left for all →",
+  "将右侧全部内容合并到左侧": "Merge all right content into left",
+  "将左侧全部内容合并到右侧": "Merge all left content into right",
+  "文件超过 5 MB，仅加载了前一部分内容，已禁用合并与保存，避免损坏原文件。": "The file exceeds 5 MB; only the first part was loaded, and merging and saving are disabled to avoid corrupting the original.",
+  "正在读取文本内容…": "Reading text content…",
+  "两侧文件均为空，没有可对比的内容": "Both files are empty; nothing to compare",
+  "将此差异块合并到左侧（采用右侧内容）": "Merge this block to the left (use right content)",
+  "将此差异块合并到右侧（采用左侧内容）": "Merge this block to the right (use left content)",
+  "双击文件夹对比中的文本文件可打开此视图；合并仅修改内存内容，点击“保存”才会写入磁盘。": "Double-click a text file in folder comparison to open this view; merging only changes content in memory—click \"Save\" to write it to disk.",
+  "全部采用{side}": "Use {side} for all",
+  "确定将{source}的全部内容合并到{target}吗？合并结果需要点击“保存{target}”后才会写入磁盘。": "Merge all content from {source} into {target}? The merged result will be written to disk only after you click \"Save {target}\".",
+  "已将{source}内容合并到{target}，请记得保存": "Merged {source} content into {target}; remember to save",
+  "没有可保存的文件路径": "No file path to save",
+  "文件过大已被截断，无法保存": "File is too large and was truncated; cannot save",
+  "已保存左侧文件": "Saved left file",
+  "已保存右侧文件": "Saved right file",
+});
+Object.assign(EN, {
+  "有未保存的更改": "Unsaved changes",
+  "左侧或右侧文件有未保存的更改，确定关闭并放弃这些更改吗？": "The left or right file has unsaved changes. Close and discard them?",
+  "放弃并关闭": "Discard and close",
+  "继续编辑": "Keep editing",
+  "远程连接…": "Remote connections…",
+});
+Object.assign(EN, {
+  "筛选路径…": "Filter paths…",
+});
+Object.assign(EN, {
+  "撤销上一次合并 (Cmd/Ctrl+Z)": "Undo last merge (Cmd/Ctrl+Z)",
+});
+Object.assign(EN, {
+  "（空）": "(Empty)",
+  "此压缩包已加密，需要输入密码后才能查看内容": "This archive is encrypted; enter the password to view its contents",
+  "删除压缩包条目": "Remove archive entries",
+  "文件不存在或无法读取": "File does not exist or cannot be read",
+  "音频": "Audio",
+  "压缩包": "Archive",
+  "代码": "Code",
+  "（未设置）": "(Not set)",
+  "快捷键需要包含 Ctrl/Cmd、Alt 或 Shift，或使用功能键": "Shortcut must include Ctrl/Cmd, Alt, or Shift, or use a function key",
+  "该快捷键已被「{label}」占用": "Shortcut already used by \"{label}\"",
+  "已取消扫描": "Scan cancelled",
+  "（搜索中…）": "(Searching…)",
+  "移动到此处": "Move here",
+  "复制到此处": "Copy here",
+  "（文档内容为空）": "(Document is empty)",
+  "（文件为空）": "(File is empty)",
+  "WinFile 文件管理器 0123456789": "WinFile File Manager 0123456789",
+  "测试连接": "Test connection",
+  "删除连接": "Delete connection",
+  "连接成功": "Connection successful",
+  "连接失败": "Connection failed",
+  "删除失败": "Delete failed",
+  "，最新版本": ", latest version",
+  "没有可重新打开的标签页": "No closed tabs to reopen",
+  "不能将文件夹复制或移动到自身或其子文件夹中": "Cannot copy or move a folder into itself or one of its subfolders",
+  "移至回收站": "Move to Trash",
+  "清空": "Empty",
+  "回收站已清空": "Trash emptied",
+  "多个位置": "Multiple locations",
+  "无效名称": "Invalid name",
+  "目标名称重复": "Duplicate target name",
+  "选择文件夹": "Choose folder",
+  "选择文件": "Choose files",
+  "选择要对比的文本文件": "Choose a text file to compare",
+  "未知错误": "Unknown error",
+  "暂时无法获取更新信息（可能尚未发布 Release 或网络无法访问 GitHub）。请稍后重试。": "Unable to fetch update information (the release may not be published yet or GitHub is unreachable). Please try again later.",
+  "当前运行环境不支持应用内更新": "In-app updates are not supported in the current environment",
+  "7Z 与分卷压缩需要本机安装 7-Zip（7zz）。": "7Z and split archives require 7-Zip (7zz) installed.",
+  "ZIP 使用 AES-256 加密。": "ZIP uses AES-256 encryption.",
+  "时发现同名项目，请选择处理方式：": "but items with the same name exist; choose how to handle them:",
+  "压缩包：zip / tar / tar.gz / gz / 7z / rar / 分卷，支持加密与 ZIP 增删条目": "Archives: zip / tar / tar.gz / gz / 7z / rar / split volumes, with encryption and ZIP editing",
+  "校验清单": "Checksum manifest",
+});
+Object.assign(EN, {
+  "全部显示": "Show All",
+  "全部置于前台": "Bring All to Front",
+  "关闭窗口": "Close Window",
+  "帮助": "Help",
+  "显示主窗口": "Show Main Window",
+  "最小化": "Minimize",
+  "最近打开": "Recent",
+  "服务": "Services",
+  "窗口": "Window",
+  "设置…": "Settings…",
+  "进入全屏": "Enter Full Screen",
+  "退出": "Quit",
+  "退出 WinFile": "Quit WinFile",
+  "隐藏 WinFile": "Hide WinFile",
+  "隐藏主窗口": "Hide Main Window",
+  "隐藏其他": "Hide Others",
+  "（无）": "(None)",
+});
+Object.assign(EN, {
+  "未命名": "Untitled",
+  "无法重命名根目录": "Cannot rename the root folder",
+  "搜索内容不能为空": "Search content cannot be empty",
+  "仅支持文件缩略图": "Thumbnails are only supported for files",
+  "无法生成缩略图": "Cannot generate thumbnail",
+  "当前平台暂不支持缩略图": "Thumbnails are not supported on this platform",
+  "无法预览文件夹的十六进制内容": "Hex preview is not supported for folders",
+  "无法读取压缩包内的该条目": "Cannot read this entry in the archive",
+  "条目过大，暂不支持直接预览": "Entry is too large for direct preview",
+  "没有可撤销的操作": "Nothing to undo",
+  "没有可重做的操作": "Nothing to redo",
+  "不支持的哈希算法": "Unsupported hash algorithm",
+  "不是文件夹": "Not a folder",
+  "文件夹不支持文本预览": "Text preview is not supported for folders",
+  "索引位置不是文件夹": "Index location is not a folder",
+  "没有可索引的目录": "No folder available to index",
+  "请选择文件夹或磁盘": "Please choose a folder or disk",
+  "7-Zip 处理失败": "7-Zip failed",
+  "无效的源路径": "Invalid source path",
+  "已取消对比": "Comparison cancelled",
+  "相对路径不能为空": "Relative path cannot be empty",
+});
+Object.assign(EN, {
+  "连接名称不能为空": "Connection name cannot be empty",
+  "主机地址不能为空": "Host address cannot be empty",
+  "不支持的远程协议": "Unsupported remote protocol",
+  "远程连接不存在": "Remote connection does not exist",
+  "SMB 共享名称不能为空": "SMB share name cannot be empty",
+  "不支持的远程传输操作": "Unsupported remote transfer operation",
+  "文件夹名称不能为空": "Folder name cannot be empty",
+  "无效的名称": "Invalid name",
+  "超时": "Timed out",
+  "已关闭": "Closed",
+  "断开": "Disconnected",
+  "SFTP 认证失败": "SFTP authentication failed",
+});
 const PATTERNS: [RegExp, string][] = [
+  [/^读取远程目录失败: (.+)$/, "Failed to read remote folder: $1"],
+  [/^创建远程文件夹失败: (.+)$/, "Failed to create remote folder: $1"],
+  [/^远程重命名失败: (.+)$/, "Failed to rename remote item: $1"],
+  [/^读取远程项目失败: (.+)$/, "Failed to read remote items: $1"],
+  [/^删除远程文件夹失败: (.+)$/, "Failed to delete remote folder: $1"],
+  [/^删除远程文件失败: (.+)$/, "Failed to delete remote file: $1"],
+  [/^创建远程文件失败: (.+)$/, "Failed to create remote file: $1"],
+  [/^上传失败: (.+)$/, "Upload failed: $1"],
+  [/^下载失败: (.+)$/, "Download failed: $1"],
+  [/^打开远程文件失败: (.+)$/, "Failed to open remote file: $1"],
+  [/^FTP 登录失败: (.+)$/, "FTP login failed: $1"],
+  [/^SMB 认证失败: (.+)$/, "SMB authentication failed: $1"],
+  [/^Rsync 认证失败: (.+)$/, "Rsync authentication failed: $1"],
+  [/^SFTP 初始化失败: (.+)$/, "SFTP initialization failed: $1"],
+  [/^FTPS 握手失败: (.+)$/, "FTPS handshake failed: $1"],
+  [/^切换远程目录失败: (.+)$/, "Failed to change remote folder: $1"],
+  [/^SMB 操作失败: (.+)$/, "SMB operation failed: $1"],
+  [/^Rsync 操作失败: (.+)$/, "Rsync operation failed: $1"],
+  [/^无法执行 rsync: (.+)$/, "Cannot run rsync: $1"],
+  [/^Rsync 执行失败: (.+)$/, "Rsync execution failed: $1"],
+  [/^不支持的协议: (.+)$/, "Unsupported protocol: $1"],
+  [/^无法访问路径: (.+)$/, "Cannot access path: $1"],
+  [/^无法读取目录 (.+): (.+)$/, "Cannot read folder $1: $2"],
+  [/^无法访问 (.+): (.+)$/, "Cannot access $1: $2"],
+  [/^(.+) 不是文件夹$/, "$1 is not a folder"],
+  [/^名称不能为空或是 \. \/ \.\.$/, "Name cannot be empty or . / .."],
+  [/^名称不能包含 \/ 或空字符$/, "Name cannot contain / or null characters"],
+  [/^名称包含非法字符$/, "Name contains invalid characters"],
+  [/^无法读取文档: (.+)$/, "Cannot read document: $1"],
+  [/^文档缺少内容: (.+)$/, "Document has no content: $1"],
+  [/^无法读取表格: (.+)$/, "Cannot read spreadsheet: $1"],
+  [/^无法读取演示文稿: (.+)$/, "Cannot read presentation: $1"],
+  [/^该条目暂不支持直接预览（(.+)）$/, "Direct preview is not supported for this entry ($1)"],
+  [/^撤销失败（文件夹可能非空）: (.+)$/, "Undo failed (the folder may not be empty): $1"],
+  [/^密码错误或无法解密: (.+)$/, "Wrong password or decryption failed: $1"],
+  [/^解密失败: (.+)$/, "Decryption failed: $1"],
+  [/^密码错误或解密失败: (.+)$/, "Wrong password or decryption failed: $1"],
+  [/^密码错误: (.+)$/, "Wrong password: $1"],
+  [/^无效的同步方向：(.+)$/, "Invalid sync direction: $1"],
+  [/^“(.+)”\s*的搜索结果：\s*(\d+)\s*项$/, 'Results for "$1": $2 items'],
+  [/^左侧文件夹不存在：(.+)$/, "Left folder does not exist: $1"],
+  [/^右侧文件夹不存在：(.+)$/, "Right folder does not exist: $1"],
+  [/^左侧路径不是文件夹：(.+)$/, "Left path is not a folder: $1"],
+  [/^右侧路径不是文件夹：(.+)$/, "Right path is not a folder: $1"],
+  [/^无效的相对路径：(.+)$/, "Invalid relative path: $1"],
+  [/^(.+?)：源文件不存在$/, "$1: source file does not exist"],
+  [/^(\d+) 个文件 · 每个 (.+?) · 哈希 (.+)…$/, "$1 files · $2 each · Hash $3…"],
+  [/^将压缩 (\d+) 个项目到当前文件夹。$/, "Compress $1 item(s) to the current folder."],
+  [/^将 (\d+) 项复制到$/, "Copy $1 items to"],
+  [/^将 (\d+) 项移动到$/, "Move $1 items to"],
+  [/^移动到上一级：(.+)$/, "Move to parent: $1"],
+  [/^移动 (\d+) 项（按住 (.+?) 复制）$/, "Move $1 items (hold $2 to copy)"],
+  [/^右键拖拽 (\d+) 项$/, "Right-drag $1 items"],
+  [/^代理 (.+)$/, "Proxy $1"],
+  [/^确定删除远程连接“(.+)”吗？不会删除服务器上的文件。$/, "Delete remote connection \"$1\"? Files on the server will not be deleted."],
+  [/^默认 (\d+)$/, "Default $1"],
+  [/^已创建 (.+)$/, "Created $1"],
+  [/^确定要将选中的 (\d+) 项移至回收站吗？$/, "Move $1 selected items to Trash?"],
+  [/^确定要永久删除选中的 (\d+) 项吗？此操作无法撤销。$/, "Permanently delete $1 selected items? This cannot be undone."],
+  [/^已还原 (\d+) 项$/, "Restored $1 items"],
+  [/^确定要永久删除回收站中的 (\d+) 项吗？$/, "Permanently delete $1 items from Trash?"],
+  [/^已推出 (.+)$/, "Ejected $1"],
+  [/^已压缩为 (.+)$/, "Compressed to $1"],
+  [/^正则表达式无效：(.+)$/, "Invalid regular expression: $1"],
+  [/^期望 (.+)… 实际 (.+)…$/, "Expected $1… Actual $2…"],
+  [/^更新已安装，但自动重启失败：(.+)。请手动关闭并重新打开应用。$/, "Update installed, but automatic restart failed: $1. Please close and reopen the app manually."],
+  [/^远程 \((.+)\)$/, "Remote ($1)"],
+  [/^仅左侧 (\d+)$/, "Left only $1"],
+  [/^仅右侧 (\d+)$/, "Right only $1"],
+  [/^内容不同 (\d+)$/, "Content differs $1"],
+  [/^类型不同 (\d+)$/, "Type differs $1"],
+  [/^相同 (\d+)$/, "Same $1"],
+  [/^共 (\d[\d,]*) 项 · 用时 ([\d.]+) 秒$/, "$1 items · $2 s"],
+  [/^项目过多，已截断到 (\d+) 项$/, "Too many items; truncated to $1 items"],
+  [/^已选 (\d+) 项$/, "$1 selected"],
+  [/^正在对比… 已检查 (\d[\d,]*) 项$/, "Comparing… $1 items checked"],
+  [/^差异 (\d+) 处$/, "$1 differences"],
+  [/^左侧 (\d+) 行有变化$/, "$1 lines changed on the left"],
+  [/^右侧 (\d+) 行有变化$/, "$1 lines changed on the right"],
+  [/^两侧文本行内容一致，但换行符或末尾换行不同（左侧 (LF|CRLF)，右侧 (LF|CRLF)）。$/, "The text lines are identical, but line endings or the trailing newline differ (left $1, right $2)."],
   [/^(\d+) 个文件$/, '$1 files'],
   [/^压缩包：(.+)，支持加密与 ZIP 增删条目$/, 'Archives: $1, with encryption and ZIP editing'],
   [/^作者：(.*)$/, 'Author: $1'],
@@ -1384,10 +1666,10 @@ const PATTERNS: [RegExp, string][] = [
 ];
 
 const TEXT_SKIP_SELECTOR =
-  'input, textarea, [data-no-i18n], .name-text, .icon-cell-name, .status-selected-name, .recent-item, .preview-text, .preview-markdown, .preview-code, .props-value, .dup-file-row, .open-with-name, .open-with-filepath';
+  'input, textarea, [data-no-i18n], .name-text, .icon-cell-name, .status-selected-name, .recent-item, .preview-text, .preview-markdown, .preview-code, .props-value, .dup-file-name, .dup-file-path, .open-with-name, .open-with-filepath, .tcd-scroll, .tcd-path, .tcd-code, .cmp-name-cell, .cmp-name-text, .cmp-state-path, .cmp-type-hint, .cmp-path-tip';
 
 const ATTR_SKIP_SELECTOR =
-  '[data-no-i18n], .file-row, .icon-cell, .crumb, .name-text, .recent-item, .status-selected-name, .side-label';
+  '[data-no-i18n], .file-row, .icon-cell, .crumb, .name-text, .recent-item, .status-selected-name, .side-label, .tcd-code, .tcd-path, .cmp-name-cell, .cmp-name-text, .cmp-state-path, .cmp-path-tip, .dup-file-name, .dup-file-path, .update-notes';
 
 const CJK_RE = /[㐀-鿿]/;
 
@@ -1411,7 +1693,21 @@ export function translateText(raw: string): string {
   if (currentLocale === 'zh-CN' || !raw || !CJK_RE.test(raw)) return raw;
   const lead = raw.match(/^\s*/)?.[0] ?? '';
   const trail = raw.match(/\s*$/)?.[0] ?? '';
-  const core = raw.trim();
+  let core = raw.trim();
+  if (!core) return raw;
+  // 菜单项常带勾选前缀与排序箭头（如 "✓ 名称 ↑"），翻译时保留标记
+  let markerPrefix = '';
+  let markerSuffix = '';
+  const pm = /^([✓✔]\s*)/.exec(core);
+  if (pm) {
+    markerPrefix = pm[1];
+    core = core.slice(markerPrefix.length);
+  }
+  const sm = /(\s*[↑↓])$/.exec(core);
+  if (sm) {
+    markerSuffix = sm[1];
+    core = core.slice(0, core.length - markerSuffix.length);
+  }
   if (!core) return raw;
   const norm = core.replace(/\s+/g, ' ');
   const bundle = BUNDLES[currentLocale];
@@ -1429,7 +1725,7 @@ export function translateText(raw: string): string {
     }
   }
   if (!out) return raw;
-  return lead + out + trail;
+  return lead + markerPrefix + out + markerSuffix + trail;
 }
 
 function skipText(el: Element | null): boolean {
@@ -1534,7 +1830,7 @@ export function setLocale(locale: Locale) {
   const next = (VALID_LOCALES as string[]).includes(locale) ? locale : 'zh-CN';
   if (next === currentLocale && started) return;
   if (next === 'zh-CN') {
-    restoreAll();
+    if (typeof document !== 'undefined') restoreAll();
     currentLocale = 'zh-CN';
     if (typeof document !== 'undefined') {
       document.documentElement.lang = currentLocale;
@@ -1585,4 +1881,12 @@ function startI18nObserver() {
 // 供 JS 里动态生成文案时使用（绝大多数 UI 由 DOM 观察器翻译）
 export function t(zh: string): string {
   return translateText(zh);
+}
+
+/** 带占位符的即时翻译：模板使用 {name} 形式传参，适合 toast / 对话框等瞬时文案 */
+export function tf(zh: string, vars: Record<string, string | number>): string {
+  const out = translateText(zh);
+  return out.replace(/\{(\w+)\}/g, (m, k: string) =>
+    Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : m
+  );
 }

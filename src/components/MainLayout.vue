@@ -63,6 +63,8 @@
     <CustomShortcutsDialog />
     <DiskUsageDialog />
     <GlobalSearchDialog />
+    <FolderCompareDialog />
+    <TextCompareDialog />
 
     <n-dropdown
       trigger="manual"
@@ -119,6 +121,8 @@ import RemoteConnectionsDialog from './RemoteConnectionsDialog.vue';
 import RemoteConnectionEditDialog from './RemoteConnectionEditDialog.vue';
 import DiskUsageDialog from './DiskUsageDialog.vue';
 import GlobalSearchDialog from './GlobalSearchDialog.vue';
+import FolderCompareDialog from './FolderCompareDialog.vue';
+import TextCompareDialog from './TextCompareDialog.vue';
 import { autoCheckForUpdates } from '../lib/updater';
 import { resolveLocale } from '../utils/i18n';
 import { message } from '../services/feedback';

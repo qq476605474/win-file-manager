@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
+import { translateText } from '../utils/i18n';
 import type {
   AppItem,
   ArchiveEntry,
@@ -212,11 +213,31 @@ export const api = {
   folderSize: (path: string) =>
     invoke<{ size: number; files: number; dirs: number }>('folder_size', { path }),
   folderSizeCancel: () => invoke<void>('folder_size_cancel'),
+  compareFolders: (left: string, right: string, includeHidden = false, recursive = true) =>
+    invoke<import('../types').CompareReport>('compare_folders', {
+      left,
+      right,
+      includeHidden,
+      recursive,
+    }),
+  compareCancel: () => invoke<void>('compare_cancel'),
+  compareSync: (
+    left: string,
+    right: string,
+    relativePaths: string[],
+    direction: import('../types').CompareDirection
+  ) =>
+    invoke<import('../types').CompareSyncResult>('compare_sync', {
+      left,
+      right,
+      relativePaths,
+      direction,
+    }),
 };
 
 export async function pickDirectory(title = '选择文件夹'): Promise<string | null> {
   try {
-    const res = await openDialog({ directory: true, multiple: false, title });
+    const res = await openDialog({ directory: true, multiple: false, title: translateText(title) });
     return typeof res === 'string' ? res : null;
   } catch {
     return null;
@@ -242,9 +263,9 @@ export async function pickApplication(): Promise<string | null> {
     const res = await openDialog({
       multiple: false,
       directory: false,
-      title: '选择应用程序',
+      title: translateText('选择应用程序'),
       defaultPath: '/Applications',
-      filters: [{ name: '应用程序', extensions: ['app'] }],
+      filters: [{ name: translateText('应用程序'), extensions: ['app'] }],
     });
     return typeof res === 'string' ? res : null;
   } catch {
@@ -254,7 +275,7 @@ export async function pickApplication(): Promise<string | null> {
 
 export async function pickFiles(title = '选择文件'): Promise<string[]> {
   try {
-    const res = await openDialog({ directory: false, multiple: true, title });
+    const res = await openDialog({ directory: false, multiple: true, title: translateText(title) });
     if (Array.isArray(res)) return res.filter((x): x is string => typeof x === 'string');
     return typeof res === 'string' ? [res] : [];
   } catch {
@@ -272,7 +293,11 @@ export async function pickSavePath(
   filters?: { name: string; extensions: string[] }[]
 ): Promise<string | null> {
   try {
-    const res = await saveDialog({ title, defaultPath, filters });
+    const res = await saveDialog({
+      title: translateText(title),
+      defaultPath,
+      filters: filters?.map((f) => ({ ...f, name: translateText(f.name) })),
+    });
     return typeof res === 'string' ? res : null;
   } catch {
     return null;

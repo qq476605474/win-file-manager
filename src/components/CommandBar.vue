@@ -268,6 +268,7 @@ import {
   NSelect,
 } from 'naive-ui';
 import { useActiveFs } from '../stores/pane';
+import { useFsStore, useSecondaryFsStore } from '../stores/fs';
 import { useSettingsStore } from '../stores/settings';
 import { useUiStore } from '../stores/ui';
 import { useRemoteStore } from '../stores/remote';
@@ -284,6 +285,8 @@ import type {
 import { isValidRegex } from '../utils/filter';
 
 const fs = useActiveFs();
+const primaryFs = useFsStore();
+const secondaryFs = useSecondaryFsStore();
 const settingsStore = useSettingsStore();
 const ui = useUiStore();
 const remoteStore = useRemoteStore();
@@ -431,6 +434,7 @@ function onSortSelect(key: string) {
 const toolsOptions = computed(() => [
   { label: '全局文件搜索…', key: 'globalsearch' },
   { label: '磁盘空间分析…', key: 'diskusage' },
+  { label: '文件夹对比…', key: 'compare' },
   { type: 'divider', key: 'td0' },
   { label: '查找重复文件…', key: 'duplicates' },
   { label: '批量重命名…', key: 'batchrename', disabled: fs.selectedPaths.length < 2 },
@@ -455,12 +459,27 @@ function toggleDualPane() {
   if (!settingsStore.settings.dualPane) ui.activePane = 'primary';
 }
 
+function openFolderCompare() {
+  // 双栏模式始终左窗格为左侧、右窗格为右侧；单栏模式取当前窗格
+  const leftFs = settingsStore.settings.dualPane ? primaryFs : fs;
+  const p = leftFs.activeTab?.path;
+  const left = p && p.startsWith('/') && p !== '/' ? p : leftFs.home;
+  let right = '';
+  if (settingsStore.settings.dualPane) {
+    const sp = secondaryFs.activeTab?.path;
+    if (sp && sp.startsWith('/') && sp !== '/' && sp !== left) right = sp;
+  }
+  // 仅填充路径，由用户点击“开始对比”后再扫描，避免误选大目录卡顿
+  ui.openCompare(left, right);
+}
+
 function onToolsSelect(key: string) {
   if (key === 'globalsearch') ui.openGlobalSearch();
   else if (key === 'diskusage') {
     const p = fs.activeTab?.path;
     ui.openDiskUsage(p && p.startsWith('/') && p !== '/' ? p : fs.home);
-  } else if (key === 'duplicates') ui.openDuplicates(fs.activeTab?.path || fs.home);
+  } else if (key === 'compare') openFolderCompare();
+  else if (key === 'duplicates') ui.openDuplicates(fs.activeTab?.path || fs.home);
   else if (key === 'batchrename') ui.openBatchRename(fs.selectedPaths);
   else if (key === 'batchattrs') ui.openBatchAttrs(fs.selectedPaths);
   else if (key === 'checksum') {

@@ -111,6 +111,10 @@
           <n-icon :size="20" :component="iconComponent('volume')" />
           <span>磁盘分析</span>
         </button>
+        <button class="ribbon-btn" title="文件夹对比" @click="openFolderCompare">
+          <n-icon :size="20" :component="iconComponent('compare')" />
+          <span>文件夹对比</span>
+        </button>
         <button
           v-if="settingsStore.settings.historyEnabled"
           class="ribbon-btn"
@@ -164,12 +168,15 @@
 import { computed } from 'vue';
 import { NIcon } from 'naive-ui';
 import { useActiveFs } from '../stores/pane';
+import { useFsStore, useSecondaryFsStore } from '../stores/fs';
 import { useSettingsStore } from '../stores/settings';
 import { useUiStore } from '../stores/ui';
 import { iconComponent } from '../icons';
 import { TRASH_PATH } from '../utils/path';
 
 const fs = useActiveFs();
+const primaryFs = useFsStore();
+const secondaryFs = useSecondaryFsStore();
 const settingsStore = useSettingsStore();
 const ui = useUiStore();
 
@@ -180,5 +187,19 @@ const singlePath = computed(() => fs.selectedPaths[0] || fs.activeTab?.focused |
 function toggleDualPane() {
   settingsStore.settings.dualPane = !settingsStore.settings.dualPane;
   if (!settingsStore.settings.dualPane) ui.activePane = 'primary';
+}
+
+function openFolderCompare() {
+  // 双栏模式始终左窗格为左侧、右窗格为右侧；单栏模式取当前窗格
+  const leftFs = settingsStore.settings.dualPane ? primaryFs : fs;
+  const p = leftFs.activeTab?.path;
+  const left = p && p.startsWith('/') && p !== '/' ? p : leftFs.home;
+  let right = '';
+  if (settingsStore.settings.dualPane) {
+    const sp = secondaryFs.activeTab?.path;
+    if (sp && sp.startsWith('/') && sp !== '/' && sp !== left) right = sp;
+  }
+  // 仅填充路径，由用户点击“开始对比”后再扫描，避免误选大目录卡顿
+  ui.openCompare(left, right);
 }
 </script>

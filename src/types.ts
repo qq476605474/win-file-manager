@@ -493,3 +493,48 @@ export interface IndexSearchResult {
   entries: IndexEntry[];
   elapsedMs: number;
 }
+
+export type CompareStatus = 'leftOnly' | 'rightOnly' | 'different' | 'same' | 'typeDiff';
+export type CompareDirection = 'toRight' | 'toLeft';
+
+export interface CompareEntry {
+  relativePath: string;
+  name: string;
+  status: CompareStatus;
+  isDir: boolean;
+  leftIsDir: boolean;
+  rightIsDir: boolean;
+  leftExists: boolean;
+  rightExists: boolean;
+  leftPath: string | null;
+  rightPath: string | null;
+  leftSize: number;
+  rightSize: number;
+  leftModified: number;
+  rightModified: number;
+}
+
+export interface CompareReport {
+  leftRoot: string;
+  rightRoot: string;
+  entries: CompareEntry[];
+  leftOnly: number;
+  rightOnly: number;
+  different: number;
+  typeDiff: number;
+  same: number;
+  durationMs: number;
+  errors: string[];
+  truncated: boolean;
+}
+
+export interface CompareProgress {
+  checked?: number;
+  currentPath?: string;
+  done?: boolean;
+}
+
+export interface CompareSyncResult {
+  copied: number;
+  errors: string[];
+}

@@ -46,6 +46,7 @@ const DIRS: Record<string, MockEntryDef[]> = {
   ],
   [`${HOME}/Desktop`]: [
     { name: '待办.txt', isDir: false, size: 512 },
+    { name: 'README.md', isDir: false, size: 1400 },
     { name: '图片1.png', isDir: false, size: 920000 },
   ],
   [`${HOME}/Documents`]: [
@@ -193,6 +194,226 @@ function mockDiskScan(root: string, topLimit = 100) {
     durationMs: Math.max(1, Date.now() - started),
     topLimit,
   };
+}
+
+const MOCK_BINARY_EXTS = new Set([
+  'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'ico', 'heic', 'heif', 'avif',
+  'mp4', 'mov', 'm4v', 'avi', 'mkv', 'webm', 'mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg',
+  'pdf', 'zip', 'gz', 'tgz', '7z', 'rar', 'tar', 'dmg', 'app', 'xlsx', 'docx', 'pptx',
+  'ttf', 'otf', 'ttc', 'woff', 'woff2', 'xls', 'doc', 'ppt',
+]);
+const mockTextOverrides = new Map<string, string>();
+const mockCompareSynced = new Set<string>();
+
+function isMockTextFile(name: string): boolean {
+  const ext = mockExt(name);
+  if (!ext) return true;
+  return !MOCK_BINARY_EXTS.has(ext);
+}
+
+function mockTextContent(path: string): string | null {
+  const name = mockBaseName(path);
+  if (!isMockTextFile(name)) return null;
+  const override = mockTextOverrides.get(path);
+  if (override !== undefined) return override;
+  const ext = mockExt(name);
+  if (ext === 'md' || ext === 'markdown') {
+    const side = path.includes('/Desktop/') ? '桌面端' : path.includes('/Documents/') ? '文稿端' : '当前目录';
+    return [
+      `# ${name}`,
+      '',
+      `路径：${path}`,
+      `来源：${side}`,
+      '',
+      '## 功能清单',
+      '',
+      '- 文件夹对比',
+      '- 文本对比与合并',
+      '- 差异高亮',
+      side === '桌面端' ? '- 桌面端专属条目' : '- 文稿端专属条目',
+      '',
+      '> WinFile 文本对比示例',
+      '',
+    ].join('\n');
+  }
+  const side = path.includes('/Desktop/') ? '桌面端' : path.includes('/Documents/') ? '文稿端' : '当前目录';
+  return [
+    `文件：${name}`,
+    `路径：${path}`,
+    `来源：${side}`,
+    '',
+    '这是第一行公共内容。',
+    '这是第二行公共内容。',
+    side === '桌面端' ? '这是桌面端的修改行。' : '这是文稿端的修改行。',
+    '这是最后一行公共内容。',
+    '',
+  ].join('\n');
+}
+
+function mockBuildCompareTree(root: string, includeHidden: boolean, recursive: boolean) {
+  const map = new Map<string, { isDir: boolean; size: number; modified: number; path: string }>();
+  const walk = (dir: string, prefix: string) => {
+    for (const e of DIRS[dir] || []) {
+      if (!includeHidden && e.name.startsWith('.')) continue;
+      const rel = prefix ? `${prefix}/${e.name}` : e.name;
+      const path = join(dir, e.name);
+      map.set(rel, {
+        isDir: e.isDir,
+        size: e.isDir ? 0 : e.size || 0,
+        modified: e.modified || now,
+        path,
+      });
+      if (e.isDir && recursive) walk(path, rel);
+    }
+  };
+  walk(root, '');
+  return map;
+}
+
+function mockIsSyncedPath(destRoot: string, rel: string): boolean {
+  let cur = rel;
+  while (cur) {
+    if (mockCompareSynced.has(`${destRoot}\u0000${cur}`)) return true;
+    const idx = cur.lastIndexOf('/');
+    if (idx < 0) break;
+    cur = cur.slice(0, idx);
+  }
+  return false;
+}
+
+function mockCompareFolders(args: any) {
+  const started = performance.now();
+  const left = String(args.left || '').replace(/\/+$/, '') || '/';
+  const right = String(args.right || '').replace(/\/+$/, '') || '/';
+  const includeHidden = !!args.includeHidden;
+  const recursive = args.recursive !== false;
+  const lmap = mockBuildCompareTree(left, includeHidden, recursive);
+  const rmap = mockBuildCompareTree(right, includeHidden, recursive);
+  const keys = Array.from(new Set([...lmap.keys(), ...rmap.keys()])).sort();
+  const entries: any[] = [];
+  for (const rel of keys) {
+    const lm = lmap.get(rel);
+    const rm = rmap.get(rel);
+    let status: string;
+    if (lm && rm) {
+      if (lm.isDir && rm.isDir) {
+        status = 'same';
+      } else if (lm.isDir !== rm.isDir) {
+        status = 'typeDiff';
+      } else if (left === right || mockIsSyncedPath(right, rel) || mockIsSyncedPath(left, rel)) {
+        status = 'same';
+      } else {
+        const lc = mockTextContent(lm.path);
+        const rc = mockTextContent(rm.path);
+        status = lc !== null && rc !== null ? (lc === rc ? 'same' : 'different') : 'different';
+      }
+    } else if (lm) {
+      status = mockIsSyncedPath(right, rel) ? 'same' : 'leftOnly';
+    } else {
+      status = mockIsSyncedPath(left, rel) ? 'same' : 'rightOnly';
+    }
+    entries.push({
+      relativePath: rel,
+      name: rel.split('/').pop() || rel,
+      status,
+      isDir: !!(lm?.isDir || rm?.isDir),
+      leftIsDir: !!lm?.isDir,
+      rightIsDir: !!rm?.isDir,
+      leftExists: !!lm,
+      rightExists: !!rm,
+      leftPath: lm ? join(left, rel) : null,
+      rightPath: rm ? join(right, rel) : null,
+      leftSize: lm?.size || 0,
+      rightSize: rm?.size || 0,
+      leftModified: lm?.modified || 0,
+      rightModified: rm?.modified || 0,
+    });
+  }
+  const diffAncestors = new Set<string>();
+  for (const e of entries) {
+    if (e.status !== 'same') {
+      const parts = e.relativePath.split('/');
+      for (let i = 1; i < parts.length; i++) diffAncestors.add(parts.slice(0, i).join('/'));
+    }
+  }
+  for (const e of entries) {
+    if (e.status === 'same' && e.leftIsDir && e.rightIsDir && diffAncestors.has(e.relativePath)) {
+      e.status = 'different';
+    }
+  }
+  const count = (st: string) => entries.filter((e) => e.status === st).length;
+  return {
+    leftRoot: left,
+    rightRoot: right,
+    entries,
+    leftOnly: count('leftOnly'),
+    rightOnly: count('rightOnly'),
+    different: count('different'),
+    typeDiff: count('typeDiff'),
+    same: count('same'),
+    durationMs: Math.max(1, Math.round(performance.now() - started)),
+    errors: [],
+    truncated: false,
+  };
+}
+
+function mockEnsureDir(path: string): boolean {
+  if (path === '/' || path in DIRS) return true;
+  const parent = parentOf(path);
+  if (!(parent in DIRS)) {
+    if (!mockEnsureDir(parent)) return false;
+  }
+  const name = mockBaseName(path);
+  const list = (DIRS[parent] ||= []);
+  if (!list.some((d) => d.name === name)) {
+    list.push({ name, isDir: true, modified: Date.now() });
+  }
+  DIRS[path] ||= [];
+  return true;
+}
+
+function mockRemoveDirTree(path: string) {
+  for (const e of DIRS[path] || []) {
+    if (e.isDir) mockRemoveDirTree(join(path, e.name));
+  }
+  delete DIRS[path];
+}
+
+function mockCopyPath(srcRoot: string, dstRoot: string, rel: string) {
+  const src = join(srcRoot, rel);
+  const dst = join(dstRoot, rel);
+  const srcParent = parentOf(src);
+  const srcName = mockBaseName(src);
+  const srcDef = (DIRS[srcParent] || []).find((d) => d.name === srcName);
+  if (!srcDef) return;
+  const dstParent = parentOf(dst);
+  const dstName = mockBaseName(dst);
+  const dstList = (DIRS[dstParent] ||= []);
+  const existingIdx = dstList.findIndex((d) => d.name === dstName);
+  if (srcDef.isDir) {
+    if (existingIdx >= 0) {
+      if (!dstList[existingIdx].isDir) {
+        dstList.splice(existingIdx, 1, { name: dstName, isDir: true });
+        delete DIRS[dst];
+      }
+    } else {
+      dstList.push({ name: dstName, isDir: true, modified: Date.now() });
+    }
+    DIRS[dst] ||= [];
+    for (const child of DIRS[src] || []) {
+      mockCopyPath(src, dst, `${rel}/${child.name}`);
+    }
+  } else {
+    if (existingIdx >= 0) {
+      if (dstList[existingIdx].isDir) mockRemoveDirTree(dst);
+      dstList.splice(existingIdx, 1, { ...srcDef, name: dstName, modified: Date.now() });
+    } else {
+      dstList.push({ ...srcDef, name: dstName, modified: Date.now() });
+    }
+    const content = mockTextContent(src);
+    if (content !== null) mockTextOverrides.set(dst, content);
+    mockCompareSynced.add(`${dstRoot}\u0000${rel}`);
+  }
 }
 
 let mockIndexEntriesCache: any[] | null = null;
@@ -799,13 +1020,12 @@ async function invoke(cmd: string, args: any = {}): Promise<any> {
     case 'set_file_attr':
       return null;
     case 'read_text_preview': {
-      const name = String(args.path).split('/').pop() || '';
-      return {
-        content: `# 预览示例：${name}\n\n这是文本预览内容。\n\n- 支持文本、代码、Markdown、图片、PDF、音视频\n- 选中文件后右侧会自动显示预览`,
-        truncated: false,
-        size: 256,
-        binary: false,
-      };
+      const p = String(args.path);
+      const content = mockTextContent(p);
+      if (content === null) {
+        return { content: '', truncated: false, size: 256, binary: true };
+      }
+      return { content, truncated: false, size: content.length, binary: false };
     }
     case 'plugin:window|scale_factor':
       return 1;
@@ -857,8 +1077,21 @@ async function invoke(cmd: string, args: any = {}): Promise<any> {
         { label: '光圈', value: '1.78' },
         { label: 'ISO', value: '64' },
       ];
-    case 'write_text_file':
+    case 'write_text_file': {
+      const p = String(args.path);
+      const content = String(args.content ?? '');
+      mockTextOverrides.set(p, content);
+      if (mockEnsureDir(parentOf(p))) {
+        const parent = parentOf(p);
+        const name = mockBaseName(p);
+        const list = (DIRS[parent] ||= []);
+        const idx = list.findIndex((d) => d.name === name);
+        const def = { name, isDir: false, size: content.length, modified: Date.now() };
+        if (idx >= 0) list.splice(idx, 1, def);
+        else list.push(def);
+      }
       return null;
+    }
     case 'archive_preview_entry': {
       const name = String(args.entry || '');
       if (/\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(name)) {
@@ -1039,6 +1272,20 @@ async function invoke(cmd: string, args: any = {}): Promise<any> {
       return mockFolderSize(String(args.path || HOME));
     case 'folder_size_cancel':
       return null;
+    case 'compare_folders':
+      return mockCompareFolders(args);
+    case 'compare_cancel':
+      return null;
+    case 'compare_sync': {
+      const left = String(args.left || '').replace(/\/+$/, '') || '/';
+      const right = String(args.right || '').replace(/\/+$/, '') || '/';
+      const rels: string[] = Array.isArray(args.relativePaths) ? args.relativePaths : [];
+      const dir = args.direction === 'toLeft' ? 'toLeft' : 'toRight';
+      const srcRoot = dir === 'toRight' ? left : right;
+      const dstRoot = dir === 'toRight' ? right : left;
+      for (const rel of rels) mockCopyPath(srcRoot, dstRoot, rel);
+      return { copied: rels.length, errors: [] };
+    }
     case 'index_search': {
       if (mockIndexState.entries.length === 0) {
         mockIndexState.entries = mockBuildIndexEntries();

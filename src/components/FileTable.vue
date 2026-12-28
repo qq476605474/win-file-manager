@@ -1060,6 +1060,15 @@ async function onRowContextMenu(e: MouseEvent, row: RowItem) {
   if (!t.selected.includes(row.path)) fs.selectSingle(row.path);
   if (t.focused !== row.path) t.focused = row.path;
   const selected = [...fs.selectedPaths];
+  const selectedRows = selected
+    .map((p) => fs.displayRows.find((r) => r.path === p))
+    .filter((r): r is RowItem => !!r);
+  const comparePair =
+    selectedRows.length === 2 &&
+    selectedRows.every((r) => r.isDir) &&
+    !isRemotePath(t.path)
+      ? selectedRows
+      : null;
   if (isRemotePath(t.path)) {
     const single = selected.length === 1;
     const options: any[] = [
@@ -1123,6 +1132,14 @@ async function onRowContextMenu(e: MouseEvent, row: RowItem) {
     { label: '共享…', key: 'share', icon: () => icon('share') },
     { label: '复制到…', key: 'copyto', icon: () => icon('folderOpen') },
     { label: '移动到…', key: 'moveto', icon: () => icon('folderOpen') },
+    ...(comparePair
+      ? [{ label: '比较所选的两个文件夹', key: 'comparepair', icon: () => icon('compare') }]
+      : []),
+    ...(row.isDir
+      ? [{ label: '文件夹对比…', key: 'comparewith', icon: () => icon('compare') }]
+      : single
+        ? [{ label: '文本对比…', key: 'textcompare', icon: () => icon('compare') }]
+        : []),
     { label: '压缩为 ZIP', key: 'compress', icon: () => icon('archive') },
     { label: '压缩为…（7Z / 加密 / 分卷）', key: 'compress_adv', icon: () => icon('archive') },
     {
@@ -1252,6 +1269,27 @@ async function onRowContextMenu(e: MouseEvent, row: RowItem) {
       case 'compress':
         await fs.compressPaths(selected);
         break;
+      case 'comparepair':
+        if (comparePair) {
+          ui.openCompare(comparePair[0].path, comparePair[1].path);
+        }
+        break;
+      case 'comparewith':
+        ui.openCompare(row.path, '');
+        break;
+      case 'textcompare': {
+        const files = await pickFiles('选择要对比的文本文件');
+        if (files[0]) {
+          ui.openTextCompare({
+            leftPath: row.path,
+            rightPath: files[0],
+            relativePath: `${basename(row.path)} ↔ ${basename(files[0])}`,
+            leftRoot: '',
+            rightRoot: '',
+          });
+        }
+        break;
+      }
       case 'compress_adv':
         ui.openCompress(selected);
         break;
@@ -1433,6 +1471,7 @@ function onBlankContextMenu(e: MouseEvent) {
     { label: '在终端中打开', key: 'terminal', icon: () => icon('terminal') },
     { label: '查找重复文件…', key: 'duplicates', icon: () => icon('copy') },
     { label: '分析当前文件夹占用…', key: 'diskusage', icon: () => icon('archive') },
+    { label: '文件夹对比…', key: 'compare', icon: () => icon('compare') },
     { label: '快捷键速查', key: 'shortcuts', icon: () => icon('info') },
     { label: '属性', key: 'props', icon: () => icon('info') },
   ];
@@ -1471,6 +1510,9 @@ function onBlankContextMenu(e: MouseEvent) {
         break;
       case 'diskusage':
         ui.openDiskUsage(t.path);
+        break;
+      case 'compare':
+        ui.openCompare(t.path, '');
         break;
       case 'shortcuts':
         ui.shortcutsVisible = true;

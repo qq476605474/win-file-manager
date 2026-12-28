@@ -1301,6 +1301,80 @@ pub async fn remote_ping_connection(
         .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
 }
 
+/* ---------------- 文件夹对比 ---------------- */
+
+#[tauri::command]
+pub async fn compare_folders(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    left: String,
+    right: String,
+    include_hidden: Option<bool>,
+    recursive: Option<bool>,
+) -> Result<crate::compare::CompareReport, AppError> {
+    let flag = Arc::new(AtomicBool::new(false));
+    {
+        let mut guard = state.compare_cancel.lock().unwrap();
+        if let Some(prev) = guard.as_ref() {
+            prev.store(true, Ordering::SeqCst);
+        }
+        *guard = Some(flag.clone());
+    }
+    let app_progress = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut last_emit = std::time::Instant::now();
+        let emit_app = app_progress.clone();
+        let report = crate::compare::compare_folders(
+            &left,
+            &right,
+            include_hidden.unwrap_or(false),
+            recursive.unwrap_or(true),
+            flag.as_ref(),
+            move |checked, current_path| {
+                if last_emit.elapsed().as_millis() >= 140 {
+                    last_emit = std::time::Instant::now();
+                    let _ = emit_app.emit(
+                        "compare-progress",
+                        serde_json::json!({
+                            "checked": checked,
+                            "currentPath": current_path,
+                            "done": false
+                        }),
+                    );
+                }
+            },
+        );
+        let _ = app_progress.emit(
+            "compare-progress",
+            serde_json::json!({ "done": true }),
+        );
+        report
+    })
+    .await
+    .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub fn compare_cancel(state: State<'_, AppState>) {
+    if let Some(flag) = state.compare_cancel.lock().unwrap().as_ref() {
+        flag.store(true, Ordering::SeqCst);
+    }
+}
+
+#[tauri::command]
+pub async fn compare_sync(
+    left: String,
+    right: String,
+    relative_paths: Vec<String>,
+    direction: String,
+) -> Result<crate::compare::CompareSyncResult, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::compare::sync_entries(&left, &right, &relative_paths, &direction)
+    })
+    .await
+    .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
 /* ---------------- 磁盘空间分析 ---------------- */
 
 #[tauri::command]

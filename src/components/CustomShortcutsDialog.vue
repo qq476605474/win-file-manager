@@ -56,6 +56,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { NButton, NModal } from 'naive-ui';
 import { message } from '../services/feedback';
+import { t, tf } from '../utils/i18n';
 import { useUiStore } from '../stores/ui';
 import { useSettingsStore } from '../stores/settings';
 import {
@@ -125,7 +126,7 @@ function onKeydown(e: KeyboardEvent) {
   const isFunctionKey = /^F\d{1,2}$/i.test(e.key);
   const isNavKey = ['Delete', 'Backspace', 'Enter', 'Space'].includes(e.key);
   if (!hasModifier && !isFunctionKey && !isNavKey) {
-    message.warning('快捷键需要包含 Ctrl/Cmd、Alt 或 Shift，或使用功能键');
+    message.warning(t('快捷键需要包含 Ctrl/Cmd、Alt 或 Shift，或使用功能键'));
     return;
   }
   // 冲突检测
@@ -133,7 +134,7 @@ function onKeydown(e: KeyboardEvent) {
     if (action.id === id) continue;
     const list = getBindings(action.id, settings.value.customShortcuts);
     if (list.some((b) => b.toLowerCase() === binding.toLowerCase())) {
-      message.warning(`该快捷键已被「${action.label}」占用`);
+      message.warning(tf('该快捷键已被「{label}」占用', { label: t(action.label) }));
       return;
     }
   }

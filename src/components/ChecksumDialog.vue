@@ -24,7 +24,7 @@
       </div>
       <div class="checksum-target">
         当前文件夹：<span :title="ui.checksumDialog.baseDir">{{ ui.checksumDialog.baseDir }}</span>
-        · {{ filePaths.length }} 个文件
+        · <span>{{ filePaths.length }} 个文件</span>
       </div>
       <div v-if="busy || statusText" class="checksum-status">
         <n-spin v-if="busy" size="small" />
@@ -38,9 +38,9 @@
         :processing="true"
       />
       <div v-if="summary" class="checksum-summary">
-        <span class="ok">一致 {{ summary.ok }}</span>
-        <span class="changed">已变更 {{ summary.changed }}</span>
-        <span class="missing">缺失 {{ summary.missing }}</span>
+        <span class="ok"><span>一致</span> {{ summary.ok }}</span>
+        <span class="changed"><span>已变更</span> {{ summary.changed }}</span>
+        <span class="missing"><span>缺失</span> {{ summary.missing }}</span>
       </div>
       <div v-if="results.length" class="checksum-results">
         <div

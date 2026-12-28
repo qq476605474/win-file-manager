@@ -46,7 +46,7 @@
             </n-button>
             <n-button size="tiny" @click="remoteStore.openEditor('edit', c)">编辑</n-button>
             <n-button size="tiny" :loading="duplicatingId === c.id" @click="duplicateConnection(c)">
-              复制
+              复制连接
             </n-button>
             <n-button size="tiny" type="error" ghost @click="removeConnection(c)">删除</n-button>
           </div>

@@ -10,7 +10,7 @@
     <div class="update-body">
       <div v-if="updater.available.value" class="update-summary">
         当前版本 <strong>v{{ updater.available.value.currentVersion }}</strong>，最新版本
-        <strong>v{{ updater.available.value.version }}</strong>。
+        <strong>v{{ updater.available.value.version }}</strong>
         <span v-if="updater.available.value.date" class="update-date">
           发布于 {{ updater.available.value.date.slice(0, 10) }}
         </span>

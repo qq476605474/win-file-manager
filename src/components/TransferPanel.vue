@@ -11,7 +11,7 @@
       <div class="transfer-head">
         <n-icon :size="16" :component="iconComponent(t.kind === 'remote' ? 'network' : t.op === 'copy' ? 'copy' : 'open')" />
         <span class="transfer-title">
-          {{ titleText(t) }} · {{ t.doneItems }}/{{ t.total }} 项
+          <span>{{ titleText(t) }}</span> · {{ t.doneItems }}/{{ t.total }} 项
         </span>
         <span class="transfer-status" :class="'st-' + t.status">{{ statusText(t.status) }}</span>
       </div>

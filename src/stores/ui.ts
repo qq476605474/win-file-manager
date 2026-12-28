@@ -21,6 +21,14 @@ export interface MultiPropsItem {
   size: number;
 }
 
+export interface TextCompareTarget {
+  leftPath: string | null;
+  rightPath: string | null;
+  relativePath: string;
+  leftRoot: string;
+  rightRoot: string;
+}
+
 export interface MultiProps {
   count: number;
   fileCount: number;
@@ -65,6 +73,19 @@ export const useUiStore = defineStore('ui', () => {
   });
   const diskUsage = ref<{ visible: boolean; root: string }>({ visible: false, root: '' });
   const globalSearchVisible = ref(false);
+  const compareDialog = ref<{ visible: boolean; left: string; right: string }>({
+    visible: false,
+    left: '',
+    right: '',
+  });
+  const textCompare = ref<{ visible: boolean } & TextCompareTarget>({
+    visible: false,
+    leftPath: null,
+    rightPath: null,
+    relativePath: '',
+    leftRoot: '',
+    rightRoot: '',
+  });
   const apps = ref<AppItem[]>([]);
   const appsLoaded = ref(false);
   const addressFocusTick = ref(0);
@@ -220,6 +241,26 @@ export const useUiStore = defineStore('ui', () => {
     globalSearchVisible.value = false;
   }
 
+  function openCompare(left = '', right = '') {
+    compareDialog.value = {
+      visible: true,
+      left: left || '',
+      right: right || '',
+    };
+  }
+
+  function closeCompare() {
+    compareDialog.value.visible = false;
+  }
+
+  function openTextCompare(target: TextCompareTarget) {
+    textCompare.value = { visible: true, ...target };
+  }
+
+  function closeTextCompare() {
+    textCompare.value.visible = false;
+  }
+
   function triggerAddressFocus() {
     addressFocusTick.value++;
   }
@@ -302,6 +343,8 @@ export const useUiStore = defineStore('ui', () => {
     checksumDialog,
     diskUsage,
     globalSearchVisible,
+    compareDialog,
+    textCompare,
     apps,
     addressFocusTick,
     searchFocusTick,
@@ -333,6 +376,10 @@ export const useUiStore = defineStore('ui', () => {
     closeDiskUsage,
     openGlobalSearch,
     closeGlobalSearch,
+    openCompare,
+    closeCompare,
+    openTextCompare,
+    closeTextCompare,
     triggerAddressFocus,
     triggerSearchFocus,
     triggerTabList,

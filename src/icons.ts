@@ -11,6 +11,7 @@ import {
   ArrowLeft20Regular,
   ArrowRedo20Regular,
   ArrowRight20Regular,
+  ArrowSwap20Regular,
   ArrowSort20Regular,
   ArrowUndo20Regular,
   ArrowUp20Regular,
@@ -150,6 +151,7 @@ const icons: Record<string, Component> = {
   lock: LockClosed20Regular,
   lockOpen: LockOpen20Regular,
   terminal: ArrowExportLtr20Regular,
+  compare: ArrowSwap20Regular,
 };
 
 export function iconComponent(key: string): Component {

@@ -1,5 +1,6 @@
 mod archive;
 mod commands;
+mod compare;
 mod disk_usage;
 mod extras;
 mod fs_util;
@@ -195,6 +196,9 @@ pub fn run() {
             commands::remote_fetch_temp,
             commands::remote_start_transfer,
             commands::remote_ping_connection,
+            commands::compare_folders,
+            commands::compare_cancel,
+            commands::compare_sync,
             commands::disk_usage_scan,
             commands::disk_usage_cancel,
             commands::disk_usage_children,

@@ -61,7 +61,7 @@
       <n-descriptions-item label="修改时间">{{ formatDate(p.modified) || '-' }}</n-descriptions-item>
       <n-descriptions-item label="访问时间">{{ formatDate(p.accessed) || '-' }}</n-descriptions-item>
       <n-descriptions-item label="权限">
-        {{ p.mode }}（{{ p.readonly ? '只读' : '可读写' }}）
+        <span>{{ p.mode }}（<span>{{ p.readonly ? '只读' : '可读写' }}</span>）</span>
       </n-descriptions-item>
       <n-descriptions-item label="隐藏">
         <n-tag size="small" :type="p.hidden ? 'warning' : 'default'" :bordered="false">

@@ -16,6 +16,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { NInput } from 'naive-ui';
 import { splitNameForRename } from '../utils/path';
+import { handleInputClipboard } from '../utils/inputClipboard';
 
 const props = defineProps<{ initial: string; isDir: boolean }>();
 const emit = defineEmits<{ commit: [value: string]; cancel: [] }>();
@@ -60,6 +61,18 @@ function onOutsidePointerDown(e: PointerEvent) {
 }
 
 function onKeydown(e: KeyboardEvent) {
+  if (e.isComposing) return;
+  const el = getInputEl();
+  if (el && (e.metaKey || e.ctrlKey) && !e.altKey) {
+    const k = e.key.toLowerCase();
+    if (k === 'a' || k === 'c' || k === 'x' || k === 'v') {
+      void handleInputClipboard(e, el, {
+        // 文件名不允许换行：粘贴时去掉换行符
+        pasteTransform: (text) => text.replace(/[\r\n]+/g, ''),
+      });
+      return;
+    }
+  }
   if (e.key === 'Enter') {
     e.preventDefault();
     commit();
