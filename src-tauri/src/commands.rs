@@ -483,15 +483,29 @@ pub fn clipboard_set_files(
 
 #[tauri::command]
 pub fn clipboard_get_files(state: State<'_, AppState>) -> Result<ClipboardFiles, AppError> {
-    let paths: Vec<String> = platform::clipboard_get_files()?
+    let mut paths: Vec<String> = platform::clipboard_get_files()?
         .into_iter()
         .filter(|p| !p.is_empty())
         .collect();
-    let c = state.clipboard.lock().unwrap();
-    let cut = c.cut
-        && !c.paths.is_empty()
+    let (state_paths, state_cut) = {
+        let c = state.clipboard.lock().unwrap();
+        (c.paths.clone(), c.cut)
+    };
+    #[cfg(target_os = "linux")]
+    if paths.is_empty() && !state_paths.is_empty() {
+        // 没有 xclip / 系统剪贴板不含文件 URI 时，回退到应用内剪贴板；
+        // 但如果系统剪贴板里是外部复制来的普通文本，则不复用旧的文件列表。
+        let has_plain_text = platform::clipboard_read_text()
+            .map(|t| !t.trim().is_empty())
+            .unwrap_or(false);
+        if !has_plain_text {
+            paths = state_paths.clone();
+        }
+    }
+    let cut = state_cut
+        && !state_paths.is_empty()
         && {
-            let mut a = c.paths.clone();
+            let mut a = state_paths.clone();
             let mut b = paths.clone();
             a.sort();
             b.sort();
@@ -616,7 +630,58 @@ fn generate_thumbnail(data_dir: &Path, raw_path: &str, size: u32) -> Result<Stri
             let _ = fs::write(&cache_path, &out);
             out
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        {
+            // Linux 下使用 ffmpeg 生成图片 / 视频首帧缩略图；图片处理失败时再尝试 gdk-pixbuf-thumbnailer
+            let tmp = cache_dir.join(format!(".tmp-{}-{}.png", hash, now_millis()));
+            let usable = |p: &std::path::Path| {
+                p.metadata().map(|m| m.len() > 0).unwrap_or(false)
+            };
+            let mut ok = false;
+            if let Ok(status) = std::process::Command::new("ffmpeg")
+                .args(["-y", "-loglevel", "error", "-i"])
+                .arg(&path)
+                .arg("-vf")
+                .arg(format!(
+                    "scale={s}:{s}:force_original_aspect_ratio=decrease",
+                    s = size
+                ))
+                .args(["-frames:v", "1"])
+                .arg(&tmp)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+            {
+                if status.success() && usable(&tmp) {
+                    ok = true;
+                }
+            }
+            if !ok {
+                let _ = fs::remove_file(&tmp);
+                if let Ok(status) = std::process::Command::new("gdk-pixbuf-thumbnailer")
+                    .arg("-s")
+                    .arg(size.to_string())
+                    .arg(&path)
+                    .arg(&tmp)
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                {
+                    if status.success() && usable(&tmp) {
+                        ok = true;
+                    }
+                }
+            }
+            if !ok {
+                let _ = fs::remove_file(&tmp);
+                return Err(AppError::new("THUMBNAIL_FAILED", "无法生成缩略图"));
+            }
+            let out = fs::read(&tmp).map_err(AppError::from)?;
+            let _ = fs::remove_file(&tmp);
+            let _ = fs::write(&cache_path, &out);
+            out
+        }
+        #[cfg(all(not(target_os = "macos"), not(target_os = "linux")))]
         {
             return Err(AppError::new("UNSUPPORTED", "当前平台暂不支持缩略图"));
         }

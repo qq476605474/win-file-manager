@@ -1023,7 +1023,14 @@
     "超时": "Zeitüberschreitung",
     "已关闭": "Geschlossen",
     "断开": "Getrennt",
-    "SFTP 认证失败": "SFTP-Authentifizierung fehlgeschlagen"
+    "SFTP 认证失败": "SFTP-Authentifizierung fehlgeschlagen",
+    "在文件管理器中显示": "Im Dateimanager anzeigen",
+    "标签与备注": "Tags & Kommentar",
+    "文件标签": "Datei-Tags",
+    "文件备注": "Datei-Kommentar",
+    "备注保存在文件扩展属性中（仅本应用可见）": "Der Kommentar wird in den erweiterten Attributen der Datei gespeichert (nur in dieser App sichtbar)",
+    "一款交互与外观贴近 Windows 资源管理器的跨平台文件管理器。支持多标签、双栏与预览窗格、批量重命名、重复文件查找、压缩包浏览解压、图片/视频缩略图与预览等常用功能。": "Ein plattformübergreifender Dateimanager mit Oberfläche und Bedienung im Stil des Windows-Explorers. Unterstützt Tabs, zweigeteilte Ansicht, Vorschaubereich, Stapelumbenennung, Duplikatsuche, Archivnavigation und -extraktion, Bild-/Videovorschaubilder und Vorschauen.",
+    "批量重命名、重复文件查找、文件属性与哈希、文件标签与备注编辑": "Stapelumbenennung, Duplikatsuche, Dateieigenschaften & Hashes, Datei-Tags und Kommentare bearbeiten"
   },
   "patterns": {
     " · $1/$2 items": " · $1/$2 Elemente",

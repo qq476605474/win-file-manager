@@ -19,6 +19,7 @@ import type {
 } from '../types';
 import { api, errorCode, extractError } from '../services/api';
 import { isArchiveName } from '../utils/format';
+import { isMacPlatform } from '../utils/platform';
 import { applyAttrFilter, defaultAttrFilter, hasActiveAttrFilter } from '../utils/filter';
 import { findShortcutAction } from '../utils/shortcuts';
 import { dialog, message } from '../services/feedback';
@@ -395,7 +396,7 @@ function createFsSetup(isSecondary: boolean) {
         tab.focused = null;
         tab.anchor = null;
       }
-      if (errorCode(e) === 'PERMISSION_DENIED') {
+      if (errorCode(e) === 'PERMISSION_DENIED' && isMacPlatform()) {
         useUiStore().permissionVisible = true;
       }
     } finally {

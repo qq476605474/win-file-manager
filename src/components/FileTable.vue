@@ -189,6 +189,7 @@ import { getThumbnail } from '../services/thumbnails';
 import RenameInput from './RenameInput.vue';
 import { promptGroupName } from '../utils/groupDialog';
 import { isRemotePath, parseRemotePath } from '../utils/remote';
+import { revealInFileManagerLabel } from '../utils/platform';
 
 const fs = usePaneFs();
 const settingsStore = useSettingsStore();
@@ -1202,7 +1203,7 @@ async function onRowContextMenu(e: MouseEvent, row: RowItem) {
     { label: '永久删除', key: 'permdelete', icon: () => icon('delete') },
     { type: 'divider', key: 'd3' },
     { label: '快速预览', key: 'quicklook', icon: () => icon('eye'), disabled: !single },
-    { label: '在 Finder 中显示', key: 'reveal', icon: () => icon('link') },
+    { label: revealInFileManagerLabel(), key: 'reveal', icon: () => icon('link') },
     { label: '在终端中打开', key: 'terminal', icon: () => icon('terminal') },
     { type: 'divider', key: 'd4' },
     {

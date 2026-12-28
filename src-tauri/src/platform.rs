@@ -1193,27 +1193,126 @@ mod imp {
     pub fn trash_dir() -> PathBuf {
         crate::fs_util::home_dir().join(".local/share/Trash/files")
     }
+    fn is_pseudo_fs(fs: &str) -> bool {
+        let fs = fs.to_ascii_lowercase();
+        if fs.is_empty()
+            || fs.starts_with("fuse.")
+            || fs.starts_with("cgroup")
+            || fs.starts_with("overlay")
+        {
+            return true;
+        }
+        matches!(
+            fs.as_str(),
+            "tmpfs"
+                | "devtmpfs"
+                | "proc"
+                | "sysfs"
+                | "devpts"
+                | "pstore"
+                | "efivarfs"
+                | "securityfs"
+                | "debugfs"
+                | "tracefs"
+                | "configfs"
+                | "fusectl"
+                | "mqueue"
+                | "hugetlbfs"
+                | "autofs"
+                | "binfmt_misc"
+                | "rpc_pipefs"
+                | "nsfs"
+                | "ramfs"
+                | "squashfs"
+                | "bpf"
+                | "nfsd"
+                | "selinuxfs"
+        )
+    }
+
     pub fn list_volumes() -> Vec<Volume> {
         use sysinfo::Disks;
         let disks = Disks::new_with_refreshed_list();
-        let mut out = Vec::new();
         let mut seen = std::collections::HashSet::new();
+        let mut raw: Vec<(Volume, String)> = Vec::new();
         for d in disks.list() {
             let mp = d.mount_point().to_string_lossy().to_string();
-            if mp.is_empty() || !seen.insert(mp.clone()) {
+            if mp.is_empty() {
                 continue;
             }
+            let fs_type = d.file_system().to_string_lossy().to_string();
+            if is_pseudo_fs(&fs_type) {
+                continue;
+            }
+            // 跳过系统内部挂载点，保留 /、/boot、/persistent、/media、/mnt 等真实卷
+            let is_system_internal = mp.starts_with("/proc")
+                || mp.starts_with("/sys")
+                || mp.starts_with("/dev")
+                || mp.starts_with("/snap")
+                || mp.starts_with("/var/snap")
+                || mp == "/boot"
+                || mp.starts_with("/boot/")
+                || (mp.starts_with("/run") && !mp.starts_with("/run/media"));
+            if is_system_internal {
+                continue;
+            }
+            if !seen.insert(mp.clone()) {
+                continue;
+            }
+            let dev_name = d.name().to_string_lossy().to_string();
             let removable = d.is_removable();
             let ejectable = removable || mp.starts_with("/media/") || mp.starts_with("/run/media/");
-            out.push(Volume {
-                name: d.name().to_string_lossy().to_string(),
-                path: mp,
-                total: d.total_space(),
-                available: d.available_space(),
-                removable,
-                ejectable,
-            });
+            let label = PathBuf::from(&mp)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .filter(|n| !n.is_empty());
+            let name = if mp == "/" {
+                "/".to_string()
+            } else if let Some(l) = label {
+                l
+            } else if !dev_name.is_empty() {
+                dev_name.clone()
+            } else {
+                mp.clone()
+            };
+            raw.push((
+                Volume {
+                    name,
+                    path: mp,
+                    total: d.total_space(),
+                    available: d.available_space(),
+                    removable,
+                    ejectable,
+                },
+                dev_name,
+            ));
         }
+        // 同一设备可能挂载在多个路径（例如 / 与 /home），合并为一项并优先保留根挂载点
+        let mut collected: Vec<(Volume, String)> = Vec::new();
+        for (v, dev) in raw {
+            if !v.removable && dev.starts_with("/dev/") {
+                if let Some(pos) = collected
+                    .iter()
+                    .position(|(k, d): &(Volume, String)| *d == dev && k.path != "/")
+                {
+                    if v.path == "/" {
+                        collected[pos] = (v, dev);
+                    }
+                    continue;
+                }
+                if collected.iter().any(|(_, d)| *d == dev) {
+                    continue;
+                }
+            }
+            collected.push((v, dev));
+        }
+        let mut out: Vec<Volume> = collected.into_iter().map(|(v, _)| v).collect();
+        out.sort_by(|a, b| {
+            let ar = a.path == "/";
+            let br = b.path == "/";
+            br.cmp(&ar)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
         out
     }
     pub fn places() -> Vec<Place> {
@@ -1230,31 +1329,427 @@ mod imp {
         ];
         v
     }
+    fn spawn_detached(mut cmd: Command) -> Result<(), AppError> {
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?;
+        // 启动的后台进程由独立线程回收，避免阻塞界面线程或产生僵尸进程
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(())
+    }
     pub fn open_path(path: &str) -> Result<(), AppError> {
-        Command::new("xdg-open").arg(path).status().map(|_| ()).map_err(|e| AppError::new("IO_ERROR", e.to_string()))
+        let mut cmd = Command::new("xdg-open");
+        cmd.arg(path);
+        spawn_detached(cmd)
     }
     pub fn reveal(path: &str) -> Result<(), AppError> {
         let parent = std::path::Path::new(path).parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("/"));
         open_path(&parent.to_string_lossy())
     }
     pub fn open_terminal(path: &str) -> Result<(), AppError> {
-        Command::new("x-terminal-emulator").arg(path).status().map(|_| ()).map_err(|e| AppError::new("IO_ERROR", e.to_string()))
+        let mut cmd = Command::new("x-terminal-emulator");
+        cmd.current_dir(path);
+        spawn_detached(cmd)
     }
+    fn split_exec_tokens(exec: &str) -> Vec<String> {
+        let mut tokens = Vec::new();
+        let mut cur = String::new();
+        let mut chars = exec.chars().peekable();
+        let mut in_single = false;
+        let mut in_double = false;
+        let mut token_started = false;
+        while let Some(c) = chars.next() {
+            if in_single {
+                if c == '\'' {
+                    in_single = false;
+                } else {
+                    cur.push(c);
+                }
+                continue;
+            }
+            if in_double {
+                if c == '"' {
+                    in_double = false;
+                } else if c == '\\' {
+                    if let Some(&n) = chars.peek() {
+                        if matches!(n, '"' | '\\' | '$' | '`') {
+                            chars.next();
+                            cur.push(n);
+                        } else {
+                            cur.push(c);
+                        }
+                    }
+                } else {
+                    cur.push(c);
+                }
+                continue;
+            }
+            match c {
+                ' ' | '\t' => {
+                    if token_started {
+                        tokens.push(std::mem::take(&mut cur));
+                        token_started = false;
+                    }
+                }
+                '\'' => {
+                    in_single = true;
+                    token_started = true;
+                }
+                '"' => {
+                    in_double = true;
+                    token_started = true;
+                }
+                '\\' => {
+                    if let Some(n) = chars.next() {
+                        cur.push(n);
+                    }
+                    token_started = true;
+                }
+                _ => {
+                    cur.push(c);
+                    token_started = true;
+                }
+            }
+        }
+        if token_started {
+            tokens.push(cur);
+        }
+        tokens
+    }
+
+    fn build_open_command(exec: &str, path: &str) -> (String, Vec<String>) {
+        let mut out: Vec<String> = Vec::new();
+        let mut inserted = false;
+        for token in split_exec_tokens(exec) {
+            if matches!(token.as_str(), "%f" | "%F" | "%u" | "%U") {
+                if !inserted {
+                    out.push(path.to_string());
+                    inserted = true;
+                }
+                continue;
+            }
+            if matches!(
+                token.as_str(),
+                "%i" | "%c" | "%k" | "%d" | "%D" | "%n" | "%N" | "%v" | "%m"
+            ) {
+                continue;
+            }
+            if token.contains("%f")
+                || token.contains("%F")
+                || token.contains("%u")
+                || token.contains("%U")
+            {
+                let replaced = token
+                    .replace("%f", path)
+                    .replace("%F", path)
+                    .replace("%u", path)
+                    .replace("%U", path);
+                out.push(replaced);
+                inserted = true;
+            } else {
+                out.push(token);
+            }
+        }
+        if !inserted {
+            out.push(path.to_string());
+        }
+        if out.is_empty() {
+            return (String::new(), Vec::new());
+        }
+        let prog = out.remove(0);
+        (prog, out)
+    }
+
+    fn unescape_desktop(s: &str) -> String {
+        let mut out = String::new();
+        let mut it = s.chars();
+        while let Some(c) = it.next() {
+            if c == '\\' {
+                match it.next() {
+                    Some('s') => out.push(' '),
+                    Some('n') => out.push('\n'),
+                    Some('t') => out.push('\t'),
+                    Some('r') => out.push('\r'),
+                    Some('\\') => out.push('\\'),
+                    Some(other) => {
+                        out.push('\\');
+                        out.push(other);
+                    }
+                    None => out.push('\\'),
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    fn parse_desktop_file(path: &std::path::Path, lang: &str) -> Option<(String, String)> {
+        let content = std::fs::read_to_string(path).ok()?;
+        let mut in_entry = false;
+        let mut name: Option<String> = None;
+        let mut name_lang: Option<String> = None;
+        let mut name_prefix: Option<String> = None;
+        let mut exec: Option<String> = None;
+        let mut hidden = false;
+        let mut no_display = false;
+        let mut terminal = false;
+        let mut app_type = String::new();
+        let mut try_exec: Option<String> = None;
+        let lang_prefix = lang.split(['_', '.', '-']).next().unwrap_or(lang);
+        for raw in content.lines() {
+            let line = raw.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if line.starts_with('[') {
+                in_entry = line == "[Desktop Entry]";
+                continue;
+            }
+            if !in_entry {
+                continue;
+            }
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let key = key.trim();
+            let value = unescape_desktop(value.trim());
+            match key {
+                "Type" => app_type = value.clone(),
+                "Name" => name = Some(value.clone()),
+                "Exec" => exec = Some(value.clone()),
+                "Hidden" => hidden = value.eq_ignore_ascii_case("true"),
+                "NoDisplay" => no_display = value.eq_ignore_ascii_case("true"),
+                "Terminal" => terminal = value.eq_ignore_ascii_case("true"),
+                "TryExec" => try_exec = Some(value.clone()),
+                _ => {}
+            }
+            if let Some(rest) = key.strip_prefix("Name[") {
+                if let Some(code) = rest.strip_suffix(']') {
+                    if !lang.is_empty() && code.eq_ignore_ascii_case(lang) {
+                        name_lang = Some(value.clone());
+                    }
+                    if !lang_prefix.is_empty() && code.eq_ignore_ascii_case(lang_prefix) {
+                        name_prefix = Some(value);
+                    }
+                }
+            }
+        }
+        if hidden || no_display || terminal || app_type != "Application" {
+            return None;
+        }
+        let name = name_lang.or(name_prefix).or(name)?;
+        let exec = exec?;
+        if exec.trim().is_empty() {
+            return None;
+        }
+        if let Some(te) = try_exec {
+            if te.starts_with('/') && !std::path::Path::new(&te).exists() {
+                return None;
+            }
+        }
+        Some((name, exec))
+    }
+
     pub fn open_with(path: &str, app_path: &str) -> Result<(), AppError> {
-        Command::new(app_path).arg(path).status().map(|_| ()).map_err(|e| AppError::new("IO_ERROR", e.to_string()))
+        let (prog, args) = if std::path::Path::new(app_path).is_file() {
+            (app_path.to_string(), vec![path.to_string()])
+        } else {
+            build_open_command(app_path, path)
+        };
+        if prog.is_empty() {
+            return Err(AppError::new("INVALID_ARGS", "无效的应用程序"));
+        }
+        let mut cmd = Command::new(prog);
+        cmd.args(args);
+        spawn_detached(cmd)
+    }
+    fn desktop_dirs() -> Vec<PathBuf> {
+        let home = crate::fs_util::home_dir();
+        vec![
+            PathBuf::from("/usr/share/applications"),
+            PathBuf::from("/usr/local/share/applications"),
+            PathBuf::from("/var/lib/flatpak/exports/share/applications"),
+            PathBuf::from("/var/lib/snapd/desktop/applications"),
+            home.join(".local/share/applications"),
+            home.join(".local/share/flatpak/exports/share/applications"),
+        ]
+    }
+    fn find_desktop_by_exec(exec: &str) -> Option<PathBuf> {
+        let lang = std::env::var("LANG")
+            .ok()
+            .map(|v| v.split('.').next().unwrap_or("").to_string())
+            .filter(|v| !v.is_empty() && v != "C" && v != "POSIX")
+            .unwrap_or_default();
+        for dir in desktop_dirs() {
+            if !dir.is_dir() {
+                continue;
+            }
+            for entry in walkdir::WalkDir::new(&dir)
+                .max_depth(2)
+                .into_iter()
+                .filter_map(|e| e.ok())
+            {
+                if !entry.file_type().is_file() {
+                    continue;
+                }
+                if entry.path().extension().and_then(|e| e.to_str()) != Some("desktop") {
+                    continue;
+                }
+                if let Some((_, e)) = parse_desktop_file(entry.path(), &lang) {
+                    if e == exec {
+                        return Some(entry.path().to_path_buf());
+                    }
+                }
+            }
+        }
+        None
     }
     pub fn list_apps() -> Vec<(String, String)> {
-        Vec::new()
+        let dirs = desktop_dirs();
+        let lang = std::env::var("LANG")
+            .ok()
+            .map(|v| v.split('.').next().unwrap_or("").to_string())
+            .filter(|v| !v.is_empty() && v != "C" && v != "POSIX")
+            .unwrap_or_default();
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for dir in dirs {
+            if !dir.is_dir() {
+                continue;
+            }
+            for entry in walkdir::WalkDir::new(&dir)
+                .max_depth(2)
+                .into_iter()
+                .filter_map(|e| e.ok())
+            {
+                if !entry.file_type().is_file() {
+                    continue;
+                }
+                if entry.path().extension().and_then(|e| e.to_str()) != Some("desktop") {
+                    continue;
+                }
+                if let Some((name, exec)) = parse_desktop_file(entry.path(), &lang) {
+                    if seen.insert(name.to_lowercase()) {
+                        out.push((name, exec));
+                    }
+                }
+            }
+        }
+        out.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+        out
     }
     pub fn quick_look_toggle(_state: &AppState, path: &str) -> Result<bool, AppError> {
         open_path(path)?;
         Ok(true)
     }
     pub fn close_quick_look(_state: &AppState) {}
-    pub fn clipboard_set_files(_paths: &[String]) -> Result<(), AppError> {
+    fn percent_encode_path(path: &str) -> String {
+        let mut out = String::new();
+        for &b in path.as_bytes() {
+            if b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'.' | b'_' | b'~' | b':') {
+                out.push(b as char);
+            } else {
+                out.push_str(&format!("%{:02X}", b));
+            }
+        }
+        out
+    }
+    fn percent_decode(input: &str) -> String {
+        let hex = |b: u8| -> Option<u8> {
+            match b {
+                b'0'..=b'9' => Some(b - b'0'),
+                b'a'..=b'f' => Some(b - b'a' + 10),
+                b'A'..=b'F' => Some(b - b'A' + 10),
+                _ => None,
+            }
+        };
+        let bytes = input.as_bytes();
+        let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'%' && i + 2 < bytes.len() {
+                if let (Some(a), Some(b)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                    out.push((a << 4) | b);
+                    i += 3;
+                    continue;
+                }
+            }
+            out.push(bytes[i]);
+            i += 1;
+        }
+        String::from_utf8_lossy(&out).to_string()
+    }
+    fn parse_uri_list(text: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix("file://") {
+                let path_part = if let Some(p) = rest.strip_prefix("localhost") {
+                    p
+                } else if rest.starts_with('/') {
+                    rest
+                } else {
+                    continue;
+                };
+                let decoded = percent_decode(path_part);
+                if decoded.starts_with('/') {
+                    out.push(decoded);
+                }
+            }
+        }
+        out
+    }
+    pub fn clipboard_set_files(paths: &[String]) -> Result<(), AppError> {
+        use std::io::Write;
+        let mut data = String::new();
+        for p in paths {
+            if !p.starts_with('/') {
+                continue;
+            }
+            data.push_str("file://");
+            data.push_str(&percent_encode_path(p));
+            data.push_str("\r\n");
+        }
+        if data.is_empty() {
+            return Ok(());
+        }
+        if let Ok(mut child) = Command::new("xclip")
+            .args(["-selection", "clipboard", "-target", "text/uri-list"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(data.as_bytes());
+            }
+            let _ = child.wait();
+        }
         Ok(())
     }
     pub fn clipboard_get_files() -> Result<Vec<String>, AppError> {
+        for target in ["text/uri-list", "x-special/gnome-copied-files"] {
+            if let Ok(out) = Command::new("xclip")
+                .args(["-selection", "clipboard", "-o", "-target", target])
+                .output()
+            {
+                if out.status.success() {
+                    let paths = parse_uri_list(&String::from_utf8_lossy(&out.stdout));
+                    if !paths.is_empty() {
+                        return Ok(paths);
+                    }
+                }
+            }
+        }
         Ok(Vec::new())
     }
     pub fn clear_clipboard() {}
@@ -1324,11 +1819,72 @@ mod imp {
     pub fn share_with_service(_paths: &[String], _index: usize) -> Result<(), AppError> {
         Err(AppError::new("UNSUPPORTED", "当前平台暂不支持系统分享"))
     }
-    pub fn set_default_app(_file: &str, _app_path: &str) -> Result<(), AppError> {
-        Err(AppError::new("UNSUPPORTED", "当前平台暂不支持设置默认打开方式"))
+    pub fn set_default_app(file: &str, app_path: &str) -> Result<(), AppError> {
+        let desktop_path = if app_path.ends_with(".desktop") && std::path::Path::new(app_path).exists() {
+            PathBuf::from(app_path)
+        } else {
+            find_desktop_by_exec(app_path).ok_or_else(|| {
+                AppError::new("UNSUPPORTED", "当前平台暂不支持设置默认打开方式")
+            })?
+        };
+        let desktop_id = desktop_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| AppError::new("INVALID_ARGS", "无效的应用程序"))?;
+        let out = Command::new("xdg-mime")
+            .args(["query", "filetype", file])
+            .output()
+            .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?;
+        if !out.status.success() {
+            return Err(AppError::new("IO_ERROR", "无法识别文件类型"));
+        }
+        let mime = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if mime.is_empty() {
+            return Err(AppError::new("IO_ERROR", "无法识别文件类型"));
+        }
+        let status = Command::new("xdg-mime")
+            .args(["default", desktop_id])
+            .arg(&mime)
+            .status()
+            .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(AppError::new("IO_ERROR", "设置默认打开方式失败"))
+        }
     }
-    pub fn eject_volume(_path: &str) -> Result<(), AppError> {
-        Err(AppError::new("UNSUPPORTED", "当前平台暂不支持推出磁盘"))
+    pub fn eject_volume(path: &str) -> Result<(), AppError> {
+        if let Ok(status) = Command::new("gio").args(["mount", "-u", path]).status() {
+            if status.success() {
+                return Ok(());
+            }
+        }
+        if let Ok(out) = Command::new("findmnt")
+            .args(["-n", "-o", "SOURCE", "--target", path])
+            .output()
+        {
+            if out.status.success() {
+                let dev = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if dev.starts_with("/dev/") {
+                    if let Ok(status) = Command::new("udisksctl")
+                        .args(["unmount", "-b"])
+                        .arg(&dev)
+                        .status()
+                    {
+                        if status.success() {
+                            if path.starts_with("/media/") || path.starts_with("/run/media/") {
+                                let _ = Command::new("udisksctl")
+                                    .args(["power-off", "-b"])
+                                    .arg(&dev)
+                                    .status();
+                            }
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+        }
+        Err(AppError::new("UNSUPPORTED", "无法推出该磁盘"))
     }
 
     pub fn open_full_disk_access_settings() -> Result<(), AppError> {

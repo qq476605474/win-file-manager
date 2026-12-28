@@ -12,8 +12,7 @@
         <n-tag size="small" :bordered="false">v{{ version }}</n-tag>
       </div>
       <div class="about-desc">
-        一款 macOS 优先、交互与外观贴近 Windows 资源管理器的文件管理器。支持多标签、双栏与预览窗格、
-        批量重命名、重复文件查找、压缩包浏览解压、图片/视频缩略图与系统 Quick Look 预览等常用功能。
+        {{ aboutDescription }}
       </div>
 
       <section class="about-section">
@@ -24,7 +23,7 @@
           <li>复制、移动、冲突处理、后台进度、回收站与撤销重做</li>
           <li>右侧预览窗格：图片、文本、Markdown、PDF、音视频</li>
           <li>压缩包：zip / tar / tar.gz / gz / 7z / rar / 分卷，支持加密与 ZIP 增删条目</li>
-          <li>批量重命名、重复文件查找、文件属性与哈希、Finder 标签与备注编辑</li>
+          <li>{{ aboutFeatures }}</li>
         </ul>
       </section>
 
@@ -119,10 +118,18 @@ import { api, extractError } from '../services/api';
 import { message } from '../services/feedback';
 import { useUiStore } from '../stores/ui';
 import { useUpdater } from '../lib/updater';
+import { isMacPlatform } from '../utils/platform';
 
 const ui = useUiStore();
 const updater = useUpdater();
 const version = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.3.0';
+const isMac = isMacPlatform();
+const aboutDescription = isMac
+  ? '一款 macOS 优先、交互与外观贴近 Windows 资源管理器的文件管理器。支持多标签、双栏与预览窗格、批量重命名、重复文件查找、压缩包浏览解压、图片/视频缩略图与系统 Quick Look 预览等常用功能。'
+  : '一款交互与外观贴近 Windows 资源管理器的跨平台文件管理器。支持多标签、双栏与预览窗格、批量重命名、重复文件查找、压缩包浏览解压、图片/视频缩略图与预览等常用功能。';
+const aboutFeatures = isMac
+  ? '批量重命名、重复文件查找、文件属性与哈希、Finder 标签与备注编辑'
+  : '批量重命名、重复文件查找、文件属性与哈希、文件标签与备注编辑';
 
 const updateStatusText = computed(() => {
   const phase = updater.phase.value;

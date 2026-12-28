@@ -74,9 +74,9 @@
       <n-descriptions-item label="完整路径">{{ p.path }}</n-descriptions-item>
     </n-descriptions>
     <div v-if="p" class="props-meta">
-      <div class="props-meta-title">标签与备注（访达）</div>
+      <div class="props-meta-title">{{ metaTitle }}</div>
       <div class="props-meta-row">
-        <span class="props-meta-label">Finder 标签</span>
+        <span class="props-meta-label">{{ tagsLabel }}</span>
         <div class="props-tags">
           <button
             v-for="tag in TAG_OPTIONS"
@@ -91,13 +91,13 @@
         </div>
       </div>
       <div class="props-meta-row">
-        <span class="props-meta-label">Finder 备注</span>
+        <span class="props-meta-label">{{ commentLabel }}</span>
         <n-input
           v-model:value="commentInput"
           type="textarea"
           size="small"
           :autosize="{ minRows: 2, maxRows: 4 }"
-          placeholder="备注会显示在访达的“显示简介”中"
+          :placeholder="commentPlaceholder"
           @update:value="metaSaved = false"
         />
       </div>
@@ -152,11 +152,17 @@ import { useSettingsStore } from '../stores/settings';
 import { iconComponent } from '../icons';
 import { formatDate, formatSize, iconKey, typeLabel } from '../utils/format';
 import { parentPath } from '../utils/path';
+import { fileCommentLabel, fileCommentPlaceholder, fileTagsLabel, tagsMetaTitle } from '../utils/platform';
 
 const ui = useUiStore();
 const settingsStore = useSettingsStore();
 const p = computed(() => ui.properties.data);
 const m = computed(() => ui.properties.multiple);
+
+const metaTitle = tagsMetaTitle();
+const tagsLabel = fileTagsLabel();
+const commentLabel = fileCommentLabel();
+const commentPlaceholder = fileCommentPlaceholder();
 
 const TAG_OPTIONS = [
   { value: 'Red', label: '红色', color: '#ff3b30' },

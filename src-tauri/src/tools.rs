@@ -490,9 +490,51 @@ mod tests {
 }
 /* ---------------- Finder tags / comment / times ---------------- */
 
+#[cfg(not(target_os = "linux"))]
 const TAG_XATTR: &str = "com.apple.metadata:_kMDItemUserTags";
+#[cfg(not(target_os = "linux"))]
 const COMMENT_XATTR: &str = "com.apple.metadata:kMDItemFinderComment";
 
+// Linux 没有 Finder 元数据，使用标准的 user.* 扩展属性保存，跨文件系统通用
+#[cfg(target_os = "linux")]
+const TAG_XATTR_LINUX: &str = "user.winfile.tags";
+#[cfg(target_os = "linux")]
+const COMMENT_XATTR_LINUX: &str = "user.winfile.comment";
+
+#[cfg(target_os = "linux")]
+fn canonical_tag(raw: &str) -> Option<&'static str> {
+    let name = raw.trim().split('\n').next().unwrap_or("").trim().to_lowercase();
+    match name.as_str() {
+        "red" | "红色" => Some("Red"),
+        "orange" | "橙色" => Some("Orange"),
+        "yellow" | "黄色" => Some("Yellow"),
+        "green" | "绿色" => Some("Green"),
+        "blue" | "蓝色" => Some("Blue"),
+        "purple" | "紫色" => Some("Purple"),
+        "gray" | "grey" | "灰色" => Some("Gray"),
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn read_tags(path: &Path) -> Vec<String> {
+    let Some(bytes) = xattr::get(path, TAG_XATTR_LINUX).ok().flatten() else {
+        return vec![];
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let mut out: Vec<String> = Vec::new();
+    for raw in text.split(',') {
+        let Some(canon) = canonical_tag(raw) else {
+            continue;
+        };
+        if !out.iter().any(|x| x == canon) {
+            out.push(canon.to_string());
+        }
+    }
+    out
+}
+
+#[cfg(not(target_os = "linux"))]
 pub fn read_tags(path: &Path) -> Vec<String> {
     let Some(bytes) = xattr::get(path, TAG_XATTR).ok().flatten() else {
         return vec![];
@@ -524,6 +566,25 @@ pub fn read_tags(path: &Path) -> Vec<String> {
     out
 }
 
+#[cfg(target_os = "linux")]
+pub fn write_tags(raw_path: &str, tags: &[String]) -> Result<(), AppError> {
+    let p = resolve_input(raw_path);
+    let mut valid: Vec<&'static str> = Vec::new();
+    for t in tags {
+        if let Some(canon) = canonical_tag(t) {
+            if !valid.contains(&canon) {
+                valid.push(canon);
+            }
+        }
+    }
+    if valid.is_empty() {
+        let _ = xattr::remove(&p, TAG_XATTR_LINUX);
+        return Ok(());
+    }
+    xattr::set(&p, TAG_XATTR_LINUX, valid.join(",").as_bytes()).map_err(AppError::from)
+}
+
+#[cfg(not(target_os = "linux"))]
 pub fn write_tags(raw_path: &str, tags: &[String]) -> Result<(), AppError> {
     let p = resolve_input(raw_path);
     if tags.is_empty() {
@@ -551,6 +612,16 @@ pub fn write_tags(raw_path: &str, tags: &[String]) -> Result<(), AppError> {
     xattr::set(&p, TAG_XATTR, &buf).map_err(AppError::from)
 }
 
+#[cfg(target_os = "linux")]
+pub fn read_comment(path: &Path) -> String {
+    xattr::get(path, COMMENT_XATTR_LINUX)
+        .ok()
+        .flatten()
+        .map(|bytes| String::from_utf8_lossy(&bytes).to_string())
+        .unwrap_or_default()
+}
+
+#[cfg(not(target_os = "linux"))]
 pub fn read_comment(path: &Path) -> String {
     let Some(bytes) = xattr::get(path, COMMENT_XATTR).ok().flatten() else {
         return String::new();
@@ -561,6 +632,17 @@ pub fn read_comment(path: &Path) -> String {
         .unwrap_or_default()
 }
 
+#[cfg(target_os = "linux")]
+pub fn write_comment(raw_path: &str, comment: &str) -> Result<(), AppError> {
+    let p = resolve_input(raw_path);
+    if comment.trim().is_empty() {
+        let _ = xattr::remove(&p, COMMENT_XATTR_LINUX);
+        return Ok(());
+    }
+    xattr::set(&p, COMMENT_XATTR_LINUX, comment.as_bytes()).map_err(AppError::from)
+}
+
+#[cfg(not(target_os = "linux"))]
 pub fn write_comment(raw_path: &str, comment: &str) -> Result<(), AppError> {
     let p = resolve_input(raw_path);
     if comment.trim().is_empty() {

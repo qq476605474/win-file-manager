@@ -299,6 +299,7 @@
         </n-form-item>
       </n-form>
 
+      <template v-if="isMac">
       <n-divider class="settings-divider" />
 
       <div class="settings-section-title">权限</div>
@@ -330,6 +331,7 @@
           </div>
         </n-form-item>
       </n-form>
+      </template>
 
     </div>
 
@@ -374,8 +376,10 @@ import {
   resolveAccent,
 } from '../utils/themes';
 import { isDefaultQuickAccessPlace, placeKey } from '../utils/place';
+import { isMacPlatform } from '../utils/platform';
 
 const ui = useUiStore();
+const isMac = isMacPlatform();
 const settingsStore = useSettingsStore();
 const primaryFs = useFsStore();
 const s = computed(() => settingsStore.settings);

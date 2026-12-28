@@ -235,11 +235,12 @@ import { useUiStore } from '../stores/ui';
 import { useRemoteStore } from '../stores/remote';
 import { icon, iconComponent } from '../icons';
 import { formatSize, iconKey } from '../utils/format';
-import { basename, TRASH_PATH } from '../utils/path';
+import { basename, rootDisplayName, TRASH_PATH } from '../utils/path';
 import { isDefaultQuickAccessPlace, placeKey } from '../utils/place';
 import { naturalCompare } from '../utils/sort';
 import { promptGroupName } from '../utils/groupDialog';
 import { isRemotePath, parseRemotePath, remoteRootPath } from '../utils/remote';
+import { revealInFileManagerLabel } from '../utils/platform';
 import { dialog } from '../services/feedback';
 
 const fs = useActiveFs();
@@ -503,7 +504,7 @@ function onPlaceContext(e: MouseEvent, path: string, source: 'quick' | 'cloud' =
           pinned
             ? { label: '取消固定快速访问', key: 'unpin', icon: () => icon('pin') }
             : { label: '固定到快速访问', key: 'pin', icon: () => icon('pin') },
-          { label: '在 Finder 中显示', key: 'reveal', icon: () => icon('link') },
+          { label: revealInFileManagerLabel(), key: 'reveal', icon: () => icon('link') },
           { label: '在终端中打开', key: 'terminal', icon: () => icon('terminal') },
           { label: '复制路径', key: 'copyPath', icon: () => icon('copyPath') },
         ]),
@@ -542,7 +543,7 @@ function onVolumeContext(
       ? { label: '取消固定快速访问', key: 'unpin', icon: () => icon('pin') }
       : { label: '固定到快速访问', key: 'pin', icon: () => icon('pin') },
     { label: '分析磁盘占用…', key: 'diskusage', icon: () => icon('archive') },
-    { label: '在 Finder 中显示', key: 'reveal', icon: () => icon('link') },
+    { label: revealInFileManagerLabel(), key: 'reveal', icon: () => icon('link') },
     { label: '在终端中打开', key: 'terminal', icon: () => icon('terminal') },
     ...(path !== '/' && path.startsWith('/Volumes/')
       ? [{ label: '推出', key: 'eject', icon: () => icon('eject') }]
@@ -667,7 +668,7 @@ function treePrefixFromKey(key: string | number): string {
   return i >= 0 ? s.slice(0, i) : 'r0';
 }
 function treeRootLabel(path: string): string {
-  if (path === '/') return 'Macintosh HD';
+  if (path === '/') return rootDisplayName();
   return basename(path) || path;
 }
 
@@ -712,7 +713,7 @@ function onTreeNodeContext(e: MouseEvent, path: string) {
     pinned
       ? { label: '取消固定目录树', key: 'unpin', icon: () => icon('pin') }
       : { label: '固定到目录树', key: 'pin', icon: () => icon('pin') },
-    { label: '在 Finder 中显示', key: 'reveal', icon: () => icon('link') },
+    { label: revealInFileManagerLabel(), key: 'reveal', icon: () => icon('link') },
     { label: '在终端中打开', key: 'terminal', icon: () => icon('terminal') },
     { label: '复制路径', key: 'copyPath', icon: () => icon('copyPath') },
     { type: 'divider', key: 'd' },

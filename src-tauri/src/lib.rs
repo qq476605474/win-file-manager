@@ -76,8 +76,24 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+fn configure_linux_webview_env() {
+    // WebKitGTK 在部分 X11 / 虚拟显卡 / 合成器环境下默认的 DMA-BUF 渲染会导致
+    // WebView 白屏（只有原生菜单栏可见），而仅关闭 DMA-BUF 时弹出带遮罩的模态框
+    // 又可能触发 WebKit 合成死锁（界面冻结）。Linux 下默认关闭硬件合成，
+    // 用户已显式设置对应环境变量时保留其配置。
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+    if std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    configure_linux_webview_env();
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())

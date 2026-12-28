@@ -66,11 +66,20 @@ describe('i18n', () => {
       'Shortcut already used by "Copy"'
     );
     expect(t('搜索中…')).toBeTruthy();
+    expect(translateText('在文件管理器中显示')).toBe('Show in File Manager');
+    expect(translateText('标签与备注')).toBe('Tags & comment');
+    expect(translateText('文件标签')).toBe('File tags');
+    expect(translateText('文件备注')).toBe('File comment');
+    expect(translateText('备注保存在文件扩展属性中（仅本应用可见）')).toBe(
+      "Comment is stored in the file's extended attributes (visible in this app only)"
+    );
 
     setLocale('zh-TW');
     expect(translateText('✓ 详细信息')).toBe('✓ 詳細資訊');
     expect(translateText('将 2 项复制到')).toBe('將 2 項複製到');
     expect(t('音频')).toBe('音訊');
+    expect(translateText('在文件管理器中显示')).toBe('在檔案管理器中顯示');
+    expect(translateText('文件标签')).toBe('檔案標籤');
 
     setLocale('zh-CN');
     expect(translateText('✓ 详细信息')).toBe('✓ 详细信息');

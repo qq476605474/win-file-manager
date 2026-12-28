@@ -1023,7 +1023,14 @@
     "超时": "Tempo scaduto",
     "已关闭": "Chiuso",
     "断开": "Disconnesso",
-    "SFTP 认证失败": "Autenticazione SFTP non riuscita"
+    "SFTP 认证失败": "Autenticazione SFTP non riuscita",
+    "在文件管理器中显示": "Mostra nel gestore di file",
+    "标签与备注": "Tag e commento",
+    "文件标签": "Tag del file",
+    "文件备注": "Commento del file",
+    "备注保存在文件扩展属性中（仅本应用可见）": "Il commento viene salvato negli attributi estesi del file (visibile solo in questa app)",
+    "一款交互与外观贴近 Windows 资源管理器的跨平台文件管理器。支持多标签、双栏与预览窗格、批量重命名、重复文件查找、压缩包浏览解压、图片/视频缩略图与预览等常用功能。": "Un gestore di file multipiattaforma con interfaccia e flusso di lavoro in stile Esplora file di Windows. Supporta schede, doppio riquadro, riquadro di anteprima, rinomina in blocco, ricerca duplicati, esplorazione/estrazione di archivi, miniature e anteprime di immagini e video.",
+    "批量重命名、重复文件查找、文件属性与哈希、文件标签与备注编辑": "Rinomina in blocco, ricerca duplicati, proprietà e hash dei file, modifica di tag e commenti del file"
   },
   "patterns": {
     " · $1/$2 items": " · $1/$2 elementi",

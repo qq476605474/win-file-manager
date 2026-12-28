@@ -128,6 +128,7 @@ import { usePaneFs, usePaneId } from '../stores/pane';
 import { useUiStore } from '../stores/ui';
 import { icon, iconComponent } from '../icons';
 import { parentPath } from '../utils/path';
+import { revealInFileManagerLabel } from '../utils/platform';
 import { naturalCompare } from '../utils/sort';
 
 const fs = usePaneFs();
@@ -232,7 +233,7 @@ function onPathContext(e: MouseEvent) {
   if (!path || path === 'trash://') return;
   const options = [
     { label: '复制路径', key: 'copyPath', icon: () => icon('copyPath') },
-    { label: '在 Finder 中显示', key: 'reveal', icon: () => icon('link') },
+    { label: revealInFileManagerLabel(), key: 'reveal', icon: () => icon('link') },
     { label: '在终端中打开', key: 'terminal', icon: () => icon('terminal') },
   ];
   ui.openContextMenu(e, options, (key) => {

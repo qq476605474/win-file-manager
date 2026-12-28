@@ -29,11 +29,19 @@ export function displayName(name: string, isDir: boolean, showExtensions: boolea
   return name;
 }
 
+export function rootDisplayName(): string {
+  if (typeof navigator !== 'undefined' && /mac/i.test(navigator.userAgent || '')) {
+    return 'Macintosh HD';
+  }
+  return '/';
+}
+
 export function pathTitle(path: string): string {
   if (path === TRASH_PATH) return '回收站';
   if (path === SHARED_PATH) return '共享';
   const b = basename(path);
-  return b || 'Macintosh HD';
+  if (b && b !== '/') return b;
+  return rootDisplayName();
 }
 
 export function splitNameForRename(name: string, isDir: boolean): { stem: string; ext: string } {
