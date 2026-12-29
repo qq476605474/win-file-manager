@@ -190,7 +190,7 @@ pub fn scan(
                         }
                     };
                     let raw_len = md.len();
-                    let duplicate = match hardlink_key(&md) {
+                    let duplicate = match hardlink_key(&path, &md) {
                         Some(key) => !seen_inodes.insert(key),
                         None => false,
                     };
@@ -322,7 +322,7 @@ fn dir_stats(
                 stack.push(item.path());
             } else if ft.is_file() {
                 if let Ok(md) = item.metadata() {
-                    let duplicate = match hardlink_key(&md) {
+                    let duplicate = match hardlink_key(&item.path(), &md) {
                         Some(key) => !seen_inodes.insert(key),
                         None => false,
                     };

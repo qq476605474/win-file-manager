@@ -46,7 +46,7 @@ import { computed } from 'vue';
 import { useActiveFs } from '../stores/pane';
 import { useSettingsStore } from '../stores/settings';
 import { formatSize } from '../utils/format';
-import { TRASH_PATH, basename } from '../utils/path';
+import { TRASH_PATH, basename, isPathWithin } from '../utils/path';
 
 const fs = useActiveFs();
 const settingsStore = useSettingsStore();
@@ -78,9 +78,7 @@ const clipboardCutCount = computed(() =>
 const volume = computed(() => {
   const p = fs.activeTab?.path || '';
   if (!p || p === TRASH_PATH) return null;
-  const matches = fs.sidebar.volumes.filter(
-    (v) => p === v.path || p.startsWith(v.path === '/' ? '/' : v.path + '/')
-  );
+  const matches = fs.sidebar.volumes.filter((v) => isPathWithin(p, v.path));
   matches.sort((a, b) => b.path.length - a.path.length);
   return matches[0] || null;
 });

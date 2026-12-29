@@ -1716,6 +1716,11 @@ fn run_rsync_ctl(
     use std::io::Read;
     use std::process::{Command, Stdio};
     let mut cmd = Command::new(rsync_bin());
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(crate::win::CREATE_NO_WINDOW);
+    }
     cmd.env("LC_ALL", "C");
     cmd.env("RSYNC_PASSWORD", &conn.password);
     cmd.stdout(Stdio::piped());

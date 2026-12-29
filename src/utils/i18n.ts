@@ -1414,6 +1414,10 @@ Object.assign(EN, {
   "一款交互与外观贴近 Windows 资源管理器的跨平台文件管理器。支持多标签、双栏与预览窗格、批量重命名、重复文件查找、压缩包浏览解压、图片/视频缩略图与预览等常用功能。": "A cross-platform file manager with a Windows Explorer-style interface and workflow. Supports tabs, dual panes, preview pane, batch rename, duplicate finder, archive browsing/extraction, image/video thumbnails and previews.",
   "批量重命名、重复文件查找、文件属性与哈希、文件标签与备注编辑": "Batch rename, duplicate finder, properties & hashes, file tags & comments",
 });
+Object.assign(EN, {
+  "在文件资源管理器中显示": "Show in File Explorer",
+  "备注保存在文件元数据中（仅本应用可见）": "Comment is stored in the file's metadata (visible in this app only)",
+});
 const PATTERNS: [RegExp, string][] = [
   [/^读取远程目录失败: (.+)$/, "Failed to read remote folder: $1"],
   [/^创建远程文件夹失败: (.+)$/, "Failed to create remote folder: $1"],

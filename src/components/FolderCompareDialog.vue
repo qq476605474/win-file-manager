@@ -209,6 +209,7 @@ import { dialog, message } from '../services/feedback';
 import { iconComponent } from '../icons';
 import { t, tf } from '../utils/i18n';
 import { formatSize } from '../utils/format';
+import { basename } from '../utils/path';
 import { handleInputClipboard } from '../utils/inputClipboard';
 import type {
   CompareDirection,
@@ -688,7 +689,7 @@ const BINARY_EXTS = new Set([
 ]);
 
 function looksBinaryName(path: string): boolean {
-  const name = path.split('/').pop() || '';
+  const name = basename(path);
   const idx = name.lastIndexOf('.');
   if (idx <= 0) return false;
   return BINARY_EXTS.has(name.slice(idx + 1).toLowerCase());

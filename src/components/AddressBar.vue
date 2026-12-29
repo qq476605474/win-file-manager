@@ -127,9 +127,10 @@ import { api } from '../services/api';
 import { usePaneFs, usePaneId } from '../stores/pane';
 import { useUiStore } from '../stores/ui';
 import { icon, iconComponent } from '../icons';
-import { parentPath } from '../utils/path';
+import { isRootPath, parentPath } from '../utils/path';
 import { revealInFileManagerLabel } from '../utils/platform';
 import { naturalCompare } from '../utils/sort';
+import { readClipboardText, writeClipboardText } from '../utils/inputClipboard';
 
 const fs = usePaneFs();
 const paneId = usePaneId();
@@ -149,7 +150,7 @@ let suggestTimer: ReturnType<typeof setTimeout> | undefined;
 const crumbs = computed<Crumb[]>(() => fs.activeTab?.breadcrumb ?? []);
 const upDropPath = computed(() => {
   const p = fs.activeTab?.path || '';
-  if (!p || p === '/' || p.endsWith('://')) return undefined;
+  if (!p || isRootPath(p) || p.endsWith('://')) return undefined;
   return parentPath(p);
 });
 
@@ -244,20 +245,7 @@ function onPathContext(e: MouseEvent) {
 }
 
 async function copyText(text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    document.body.appendChild(ta);
-    ta.select();
-    try {
-      document.execCommand('copy');
-    } catch {
-      // ignore
-    }
-    document.body.removeChild(ta);
-  }
+  await writeClipboardText(text);
 }
 
 function fetchSuggestions(input: string) {
@@ -289,34 +277,6 @@ function setEditInputValue(input: HTMLInputElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
   setter?.call(input, value);
   input.dispatchEvent(new Event('input', { bubbles: true }));
-}
-
-async function writeClipboardText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    // fall through to backend
-  }
-  try {
-    await api.clipboardWriteText(text);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function readClipboardText(): Promise<string | null> {
-  try {
-    return await navigator.clipboard.readText();
-  } catch {
-    // fall through to backend
-  }
-  try {
-    return await api.clipboardReadText();
-  } catch {
-    return null;
-  }
 }
 
 async function handleEditClipboard(e: KeyboardEvent, input: HTMLInputElement): Promise<boolean> {

@@ -1066,88 +1066,144 @@ mod imp {
 mod imp {
     use super::*;
     use crate::state::AppState;
-    use std::process::{Command, Stdio};
+    use crate::win;
+
     pub fn open_url(url: &str) -> Result<(), AppError> {
         if !url.starts_with("http://") && !url.starts_with("https://") {
             return Err(AppError::new("INVALID_ARGS", "不支持的链接协议"));
         }
-        Command::new("cmd").args(["/C", "start", "", url]).status().map(|_| ()).map_err(|e| AppError::new("IO_ERROR", e.to_string()))
+        win::shell_open(url, None)
     }
-
 
     pub fn trash_dir() -> PathBuf {
-        PathBuf::from("C:\\$Recycle.Bin")
+        dirs::data_local_dir()
+            .unwrap_or_else(crate::fs_util::home_dir)
+            .join("win-file-manager")
+            .join("trash-files")
     }
+
     pub fn list_volumes() -> Vec<Volume> {
         use sysinfo::Disks;
         let disks = Disks::new_with_refreshed_list();
-        let mut out = Vec::new();
+        let mut out: Vec<Volume> = Vec::new();
         let mut seen = std::collections::HashSet::new();
         for d in disks.list() {
-            let mp = d.mount_point().to_string_lossy().to_string();
-            if mp.is_empty() || !seen.insert(mp.clone()) {
+            let raw = d.mount_point().to_string_lossy().to_string();
+            if raw.is_empty() {
                 continue;
             }
-            let name = if d.name().is_empty() { mp.clone() } else { d.name().to_string_lossy().to_string() };
+            let mp = if raw.ends_with('\\') || raw.ends_with('/') {
+                raw.trim_end_matches(['\\', '/']).to_string() + "\\"
+            } else {
+                format!("{}\\", raw)
+            };
+            if !seen.insert(mp.to_lowercase()) {
+                continue;
+            }
+            let drive = mp.trim_end_matches('\\').to_string();
+            let label = d.name().to_string_lossy().trim().to_string();
+            let name = if label.is_empty() || label.eq_ignore_ascii_case(&drive) {
+                drive
+            } else {
+                format!("{} ({})", label, drive)
+            };
             let removable = d.is_removable();
-            out.push(Volume { name, path: mp, total: d.total_space(), available: d.available_space(), removable, ejectable: removable });
+            out.push(Volume {
+                name,
+                path: mp,
+                total: d.total_space(),
+                available: d.available_space(),
+                removable,
+                ejectable: removable,
+            });
         }
+        out.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()));
         out
     }
+
     pub fn places() -> Vec<Place> {
         let mut v = Vec::new();
         if let Some(home) = dirs::home_dir() {
-            v.push(Place { name: "主目录".into(), path: home.to_string_lossy().to_string(), icon: "home".into() });
-            v.push(Place { name: "桌面".into(), path: home.join("Desktop").to_string_lossy().to_string(), icon: "desktop".into() });
-            v.push(Place { name: "文档".into(), path: home.join("Documents").to_string_lossy().to_string(), icon: "documents".into() });
-            v.push(Place { name: "下载".into(), path: home.join("Downloads").to_string_lossy().to_string(), icon: "downloads".into() });
-            v.push(Place { name: "图片".into(), path: home.join("Pictures").to_string_lossy().to_string(), icon: "image".into() });
-            v.push(Place { name: "视频".into(), path: home.join("Videos").to_string_lossy().to_string(), icon: "video".into() });
-            v.push(Place { name: "音乐".into(), path: home.join("Music").to_string_lossy().to_string(), icon: "audio".into() });
+            v.push(Place {
+                name: "主目录".into(),
+                path: home.to_string_lossy().to_string(),
+                icon: "home".into(),
+            });
+            for (name, dir, icon) in [
+                ("桌面", "Desktop", "desktop"),
+                ("文档", "Documents", "documents"),
+                ("下载", "Downloads", "downloads"),
+                ("图片", "Pictures", "image"),
+                ("视频", "Videos", "video"),
+                ("音乐", "Music", "audio"),
+            ] {
+                let p = home.join(dir);
+                if p.is_dir() {
+                    v.push(Place {
+                        name: name.into(),
+                        path: p.to_string_lossy().to_string(),
+                        icon: icon.into(),
+                    });
+                }
+            }
         }
-        v.push(Place { name: "回收站".into(), path: "trash://".into(), icon: "trash".into() });
+        v.push(Place {
+            name: "回收站".into(),
+            path: "trash://".into(),
+            icon: "trash".into(),
+        });
         v
     }
+
     pub fn open_path(path: &str) -> Result<(), AppError> {
-        Command::new("cmd").args(["/C", "start", "", path]).status().map(|_| ()).map_err(|e| AppError::new("IO_ERROR", e.to_string()))
+        win::shell_open(path, None)
     }
+
     pub fn reveal(path: &str) -> Result<(), AppError> {
-        Command::new("explorer").arg(format!("/select,{}", path)).status().map(|_| ()).map_err(|e| AppError::new("IO_ERROR", e.to_string()))
+        win::reveal_in_explorer(path)
     }
+
     pub fn open_terminal(path: &str) -> Result<(), AppError> {
-        Command::new("cmd").args(["/C", "start", "cmd", "/K", "cd", "/d", path]).status().map(|_| ()).map_err(|e| AppError::new("IO_ERROR", e.to_string()))
+        win::open_terminal(path)
     }
+
     pub fn open_with(path: &str, app_path: &str) -> Result<(), AppError> {
-        Command::new(app_path).arg(path).status().map(|_| ()).map_err(|e| AppError::new("IO_ERROR", e.to_string()))
+        let params = format!("\"{}\"", path);
+        win::shell_open(app_path, Some(&params))
     }
+
     pub fn list_apps() -> Vec<(String, String)> {
-        Vec::new()
+        win::list_start_menu_apps()
     }
+
     pub fn quick_look_toggle(_state: &AppState, path: &str) -> Result<bool, AppError> {
         open_path(path)?;
         Ok(true)
     }
     pub fn close_quick_look(_state: &AppState) {}
-    pub fn clipboard_set_files(_paths: &[String]) -> Result<(), AppError> {
-        Ok(())
+
+    pub fn clipboard_set_files(paths: &[String]) -> Result<(), AppError> {
+        win::clipboard_set_files(paths)
     }
     pub fn clipboard_get_files() -> Result<Vec<String>, AppError> {
-        Ok(Vec::new())
+        win::clipboard_get_files()
     }
-    pub fn clear_clipboard() {}
-    pub fn clipboard_write_text(_text: &str) -> Result<(), AppError> {
-        Err(AppError::new("UNSUPPORTED", "当前平台暂不支持写入文本剪贴板"))
+    pub fn clear_clipboard() {
+        win::clear_clipboard();
+    }
+    pub fn clipboard_write_text(text: &str) -> Result<(), AppError> {
+        win::clipboard_write_text(text)
     }
     pub fn clipboard_read_text() -> Result<String, AppError> {
-        Err(AppError::new("UNSUPPORTED", "当前平台暂不支持读取文本剪贴板"))
+        win::clipboard_read_text()
     }
     pub fn register_global_hotkey(_app: tauri::AppHandle) {}
 
     pub fn start_drag(
-        _window: &tauri::WebviewWindow,
-        _paths: Vec<String>,
+        window: &tauri::WebviewWindow,
+        paths: Vec<String>,
     ) -> Result<(), AppError> {
-        Err(AppError::new("UNSUPPORTED", "当前平台暂不支持拖出到系统"))
+        win::start_drag(window, paths)
     }
 
     pub fn list_shared_dirs() -> Vec<(String, String)> {
@@ -1157,16 +1213,26 @@ mod imp {
     pub fn register_dock_menu(_app: tauri::AppHandle) {}
     pub fn update_dock_menu(_app: &tauri::AppHandle, _recent: &[String], _language: &str) {}
     pub fn register_finder_service(_app: tauri::AppHandle) {}
-    pub fn take_service_paths() -> Vec<String> { Vec::new() }
-    pub fn list_share_services(_paths: &[String]) -> Result<Vec<String>, AppError> { Ok(Vec::new()) }
-    pub fn share_with_service(_paths: &[String], _index: usize) -> Result<(), AppError> {
-        Err(AppError::new("UNSUPPORTED", "当前平台暂不支持系统分享"))
+    pub fn take_service_paths() -> Vec<String> {
+        Vec::new()
     }
-    pub fn set_default_app(_file: &str, _app_path: &str) -> Result<(), AppError> {
-        Err(AppError::new("UNSUPPORTED", "当前平台暂不支持设置默认打开方式"))
+    pub fn list_share_services(paths: &[String]) -> Result<Vec<String>, AppError> {
+        if paths.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(vec!["系统分享面板".to_string()])
     }
-    pub fn eject_volume(_path: &str) -> Result<(), AppError> {
-        Err(AppError::new("UNSUPPORTED", "当前平台暂不支持推出磁盘"))
+    pub fn share_with_service(paths: &[String], index: usize) -> Result<(), AppError> {
+        if index != 0 {
+            return Err(AppError::new("NOT_FOUND", "分享服务不可用"));
+        }
+        win::share_files(paths.to_vec())
+    }
+    pub fn set_default_app(file: &str, _app_path: &str) -> Result<(), AppError> {
+        win::open_with_dialog(file)
+    }
+    pub fn eject_volume(path: &str) -> Result<(), AppError> {
+        win::eject_volume(path)
     }
 
     pub fn open_full_disk_access_settings() -> Result<(), AppError> {

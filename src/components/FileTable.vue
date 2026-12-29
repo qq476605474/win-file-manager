@@ -180,12 +180,15 @@ import { message } from '../services/feedback';
 import {
   basename,
   displayName,
+  isRootPath,
   joinPath,
   parentPath,
+  pathToFileUrl,
   TRASH_PATH,
 } from '../utils/path';
 import { formatDate, formatSize, iconKey, isArchiveName, isThumbnailable, typeLabel } from '../utils/format';
 import { getThumbnail } from '../services/thumbnails';
+import { writeClipboardText } from '../utils/inputClipboard';
 import RenameInput from './RenameInput.vue';
 import { promptGroupName } from '../utils/groupDialog';
 import { isRemotePath, parseRemotePath } from '../utils/remote';
@@ -684,7 +687,7 @@ const altKeyLabel =
 const dropTarget = ref<string | null>(null);
 const dragUpPath = computed(() => {
   const p = tab.value?.path || '';
-  if (!p || p === '/' || p.endsWith('://')) return null;
+  if (!p || isRootPath(p) || p.endsWith('://')) return null;
   return parentPath(p);
 });
 const dragUpName = computed(() =>
@@ -1258,7 +1261,7 @@ async function onRowContextMenu(e: MouseEvent, row: RowItem) {
       case 'copyas:md':
         await copyText(
           selected
-            .map((p) => `[${basename(p)}](file://${encodeURI(p)})`)
+            .map((p) => `[${basename(p)}](${pathToFileUrl(p)})`)
             .join('\n')
         );
         break;
@@ -1404,20 +1407,7 @@ async function onRowContextMenu(e: MouseEvent, row: RowItem) {
 }
 
 async function copyText(text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    document.body.appendChild(ta);
-    ta.select();
-    try {
-      document.execCommand('copy');
-    } catch {
-      // ignore
-    }
-    document.body.removeChild(ta);
-  }
+  await writeClipboardText(text);
 }
 
 function onBlankContextMenu(e: MouseEvent) {

@@ -29,6 +29,8 @@ import { useUiStore } from './ui';
 import { useRemoteStore } from './remote';
 import {
   basename,
+  isPathWithin,
+  isRootPath,
   joinPath,
   parentPath,
   pathTitle,
@@ -199,7 +201,7 @@ function createFsSetup(isSecondary: boolean) {
   });
   const canGoUp = computed(() => {
     const tab = activeTab.value;
-    if (!tab || tab.path === TRASH_PATH || tab.path === SHARED_PATH || tab.path === '/') return false;
+    if (!tab || tab.path === TRASH_PATH || tab.path === SHARED_PATH || isRootPath(tab.path)) return false;
     if (isRemotePath(tab.path)) return !!remoteParentPath(tab.path);
     return true;
   });
@@ -453,7 +455,7 @@ function createFsSetup(isSecondary: boolean) {
   function prunePinnedPathsAfterDelete(deleted: string[]) {
     if (!deleted.length) return;
     const st = useSettingsStore().settings;
-    const gone = (p: string) => deleted.some((d) => p === d || p.startsWith(d + '/'));
+    const gone = (p: string) => deleted.some((d) => isPathWithin(p, d));
     if ((st.pinnedPaths || []).some(gone)) {
       st.pinnedPaths = (st.pinnedPaths || []).filter((p) => !gone(p));
     }
@@ -468,13 +470,13 @@ function createFsSetup(isSecondary: boolean) {
     const replace = (list: string[]) =>
       (list || []).map((p) => {
         if (p === oldPath) return newPath;
-        if (p.startsWith(oldPath + '/')) return newPath + p.slice(oldPath.length);
+        if (isPathWithin(p, oldPath)) return newPath + p.slice(oldPath.length);
         return p;
       });
-    if ((st.pinnedPaths || []).some((p) => p === oldPath || p.startsWith(oldPath + '/'))) {
+    if ((st.pinnedPaths || []).some((p) => isPathWithin(p, oldPath))) {
       st.pinnedPaths = replace(st.pinnedPaths || []);
     }
-    if ((st.treePinnedPaths || []).some((p) => p === oldPath || p.startsWith(oldPath + '/'))) {
+    if ((st.treePinnedPaths || []).some((p) => isPathWithin(p, oldPath))) {
       st.treePinnedPaths = replace(st.treePinnedPaths || []);
     }
   }
@@ -691,7 +693,7 @@ function createFsSetup(isSecondary: boolean) {
 
   async function up() {
     const tab = activeTab.value;
-    if (!tab || tab.path === TRASH_PATH || tab.path === SHARED_PATH || tab.path === '/') return;
+    if (!tab || tab.path === TRASH_PATH || tab.path === SHARED_PATH || isRootPath(tab.path)) return;
     if (isRemotePath(tab.path)) {
       const parent = remoteParentPath(tab.path);
       if (parent && parent !== tab.path) await navigate(parent);
@@ -1128,7 +1130,7 @@ function createFsSetup(isSecondary: boolean) {
       return;
     }
     const valid = paths.filter((p) => {
-      if (p === targetDir || targetDir.startsWith(p + '/')) {
+      if (p === targetDir || isPathWithin(targetDir, p)) {
         message.warning('不能将文件夹复制或移动到自身或其子文件夹中');
         return false;
       }
@@ -1328,7 +1330,7 @@ function createFsSetup(isSecondary: boolean) {
       if (
         t &&
         t.path !== TRASH_PATH &&
-        (t.path === path || t.path.startsWith(path + '/'))
+        isPathWithin(t.path, path)
       ) {
         await navigate(home.value || '/');
       } else {

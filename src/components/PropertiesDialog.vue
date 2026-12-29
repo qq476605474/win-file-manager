@@ -61,7 +61,8 @@
       <n-descriptions-item label="修改时间">{{ formatDate(p.modified) || '-' }}</n-descriptions-item>
       <n-descriptions-item label="访问时间">{{ formatDate(p.accessed) || '-' }}</n-descriptions-item>
       <n-descriptions-item label="权限">
-        <span>{{ p.mode }}（<span>{{ p.readonly ? '只读' : '可读写' }}</span>）</span>
+        <span v-if="/^[0-9]+$/.test(p.mode)">{{ p.mode }}（<span>{{ p.readonly ? '只读' : '可读写' }}</span>）</span>
+        <span v-else>{{ p.readonly ? '只读' : '可读写' }}</span>
       </n-descriptions-item>
       <n-descriptions-item label="隐藏">
         <n-tag size="small" :type="p.hidden ? 'warning' : 'default'" :bordered="false">
@@ -153,6 +154,7 @@ import { iconComponent } from '../icons';
 import { formatDate, formatSize, iconKey, typeLabel } from '../utils/format';
 import { parentPath } from '../utils/path';
 import { fileCommentLabel, fileCommentPlaceholder, fileTagsLabel, tagsMetaTitle } from '../utils/platform';
+import { writeClipboardText } from '../utils/inputClipboard';
 
 const ui = useUiStore();
 const settingsStore = useSettingsStore();
@@ -305,11 +307,6 @@ async function calcHash() {
 }
 
 async function copyHash() {
-  try {
-    await navigator.clipboard.writeText(hashResult.value);
-    message.success('哈希已复制');
-  } catch {
-    // ignore
-  }
+  if (await writeClipboardText(hashResult.value)) message.success('哈希已复制');
 }
 </script>

@@ -235,12 +235,21 @@ import { useUiStore } from '../stores/ui';
 import { useRemoteStore } from '../stores/remote';
 import { icon, iconComponent } from '../icons';
 import { formatSize, iconKey } from '../utils/format';
-import { basename, rootDisplayName, TRASH_PATH } from '../utils/path';
+import {
+  basename,
+  isLocalFsPath,
+  isPathWithin,
+  isRootPath,
+  isWindowsPath,
+  rootDisplayName,
+  TRASH_PATH,
+} from '../utils/path';
 import { isDefaultQuickAccessPlace, placeKey } from '../utils/place';
 import { naturalCompare } from '../utils/sort';
 import { promptGroupName } from '../utils/groupDialog';
 import { isRemotePath, parseRemotePath, remoteRootPath } from '../utils/remote';
-import { revealInFileManagerLabel } from '../utils/platform';
+import { isWindowsPlatform, revealInFileManagerLabel } from '../utils/platform';
+import { writeClipboardText } from '../utils/inputClipboard';
 import { dialog } from '../services/feedback';
 
 const fs = useActiveFs();
@@ -316,7 +325,8 @@ const navSource = ref<SidebarNavSource>('other');
 let pendingNav: { source: SidebarNavSource; path: string } | null = null;
 
 function normalizeNavPath(p: string): string {
-  return p.length > 1 ? p.replace(/\/+$/, '') : p;
+  if (isRootPath(p)) return p;
+  return p.length > 1 ? p.replace(/[\\/]+$/, '') : p;
 }
 
 async function navigateFrom(
@@ -463,9 +473,7 @@ const activePlaceKey = computed(() => {
 
 const activeVolumePath = computed(() => {
   const p = fs.activeTab?.path || '';
-  const matches = fs.sidebar.volumes.filter(
-    (v) => p === v.path || (v.path !== '/' && p.startsWith(v.path + '/'))
-  );
+  const matches = fs.sidebar.volumes.filter((v) => isPathWithin(p, v.path));
   matches.sort((a, b) => b.path.length - a.path.length);
   return matches[0]?.path || null;
 });
@@ -522,11 +530,7 @@ function onPlaceContext(e: MouseEvent, path: string, source: 'quick' | 'cloud' =
     } else if (key === 'reveal') fs.revealInFinder(path);
     else if (key === 'terminal') fs.openTerminal(path);
     else if (key === 'copyPath') {
-      try {
-        await navigator.clipboard.writeText(path);
-      } catch {
-        // ignore
-      }
+      await writeClipboardText(path);
     }
   });
 }
@@ -545,7 +549,7 @@ function onVolumeContext(
     { label: '分析磁盘占用…', key: 'diskusage', icon: () => icon('archive') },
     { label: revealInFileManagerLabel(), key: 'reveal', icon: () => icon('link') },
     { label: '在终端中打开', key: 'terminal', icon: () => icon('terminal') },
-    ...(path !== '/' && path.startsWith('/Volumes/')
+    ...(fs.sidebar.volumes.find((v) => v.path === path)?.ejectable
       ? [{ label: '推出', key: 'eject', icon: () => icon('eject') }]
       : []),
     { type: 'divider', key: 'd1' },
@@ -643,12 +647,21 @@ interface TreeRootEntry {
   pinned: boolean;
 }
 
+const treeSystemRoot = computed(() => {
+  if (!isWindowsPlatform()) return '/';
+  const volume = fs.sidebar.volumes.find(
+    (v) => !v.removable && /^[A-Za-z]:[\\/]?$/.test(v.path)
+  );
+  return volume?.path || 'C:\\';
+});
+
 const treeRoots = computed<TreeRootEntry[]>(() => {
+  const rootPath = treeSystemRoot.value;
   const pinned = (settingsStore.settings.treePinnedPaths || []).filter(
-    (p) => typeof p === 'string' && p.startsWith('/') && p !== '/' && !p.endsWith('://')
+    (p) => typeof p === 'string' && isLocalFsPath(p) && !isRootPath(p) && !p.endsWith('://')
   );
   return [
-    { prefix: 'r0', path: '/', pinned: false },
+    { prefix: 'r0', path: rootPath, pinned: false },
     ...[...new Set(pinned)].map((path, i) => ({ prefix: `r${i + 1}`, path, pinned: true })),
   ];
 });
@@ -668,7 +681,9 @@ function treePrefixFromKey(key: string | number): string {
   return i >= 0 ? s.slice(0, i) : 'r0';
 }
 function treeRootLabel(path: string): string {
-  if (path === '/') return rootDisplayName();
+  if (isRootPath(path)) {
+    return isWindowsPath(path) ? path.slice(0, 2) : rootDisplayName();
+  }
   return basename(path) || path;
 }
 
@@ -690,7 +705,7 @@ function isTreePinned(path: string): boolean {
 }
 
 function toggleTreePinned(path: string) {
-  if (!path || path === '/' || path.endsWith('://') || !path.startsWith('/')) return;
+  if (!path || isRootPath(path) || path.endsWith('://') || !isLocalFsPath(path)) return;
   if (isTreePinned(path)) {
     settingsStore.settings.treePinnedPaths = (settingsStore.settings.treePinnedPaths || []).filter(
       (p) => p !== path
@@ -703,7 +718,7 @@ function toggleTreePinned(path: string) {
 function onTreeNodeContext(e: MouseEvent, path: string) {
   e.preventDefault();
   e.stopPropagation();
-  if (path === '/') {
+  if (isRootPath(path)) {
     onVolumeContext(e, path, 'tree');
     return;
   }
@@ -725,11 +740,7 @@ function onTreeNodeContext(e: MouseEvent, path: string) {
     else if (key === 'reveal') fs.revealInFinder(path);
     else if (key === 'terminal') fs.openTerminal(path);
     else if (key === 'copyPath') {
-      try {
-        await navigator.clipboard.writeText(path);
-      } catch {
-        // ignore
-      }
+      await writeClipboardText(path);
     } else if (key === 'props') ui.openProperties(path);
   });
 }
@@ -777,7 +788,7 @@ function renderTreeLabel(props: any): VNodeChild {
       onContextmenu: (e: MouseEvent) => onTreeNodeContext(e, path),
     },
     [
-      h(NIcon, { size: 15, component: iconComponent(path === '/' ? 'volume' : 'folder') }),
+      h(NIcon, { size: 15, component: iconComponent(isRootPath(path) ? 'volume' : 'folder') }),
       h('span', { class: 'side-label' }, String(node.label ?? '')),
       ...(pinnedTop
         ? [h(NIcon, { size: 12, class: 'tree-pin-ico', component: iconComponent('pin') })]
@@ -803,7 +814,7 @@ async function pruneMissingPinnedPaths(force = false) {
   const st = settingsStore.settings;
   const paths = [
     ...new Set([...(st.pinnedPaths || []), ...(st.treePinnedPaths || [])]),
-  ].filter((p) => typeof p === 'string' && p.startsWith('/'));
+  ].filter((p) => typeof p === 'string' && isLocalFsPath(p));
   if (!paths.length) return;
   pruningPins = true;
   try {

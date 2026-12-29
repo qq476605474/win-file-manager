@@ -59,7 +59,29 @@ pub fn paths_same_volume(sources: &[String], dest_dir: &str) -> bool {
         }
         true
     }
-    #[cfg(not(unix))]
+    #[cfg(target_os = "windows")]
+    {
+        use std::path::Component;
+        let volume_of = |p: &Path| -> Option<String> {
+            let full = nearest_existing(p);
+            match full.components().next() {
+                Some(Component::Prefix(pre)) => {
+                    Some(pre.as_os_str().to_string_lossy().to_lowercase())
+                }
+                _ => None,
+            }
+        };
+        let Some(dest_vol) = volume_of(Path::new(dest_dir)) else {
+            return false;
+        };
+        for s in sources {
+            if volume_of(Path::new(s)).as_deref() != Some(dest_vol.as_str()) {
+                return false;
+            }
+        }
+        true
+    }
+    #[cfg(all(not(unix), not(target_os = "windows")))]
     {
         let _ = (sources, dest_dir);
         false
@@ -565,7 +587,11 @@ fn media_metadata_fallback(path: &Path) -> Vec<MetaItem> {
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default();
-    let data = fs::read(path).unwrap_or_default();
+    // 只需读取文件头判断图片尺寸，避免对大型视频/图片整文件读入内存
+    let mut data = Vec::new();
+    if let Ok(file) = File::open(path) {
+        let _ = file.take(4 * 1024 * 1024).read_to_end(&mut data);
+    }
     let mut dims: Option<(u32, u32)> = None;
     if ext == "png" && data.len() > 24 {
         let w = u32::from_be_bytes([data[16], data[17], data[18], data[19]]);

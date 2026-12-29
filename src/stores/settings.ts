@@ -5,6 +5,7 @@ import { api } from '../services/api';
 import { isFontFamilyKey, isFontSizeKey } from '../utils/font';
 import { isLocaleValue, resolveLocale, setLocale } from '../utils/i18n';
 import { CUSTOM_THEME_ID, isColorThemeValue, resolveAccent } from '../utils/themes';
+import { isLocalFsPath, isRootPath } from '../utils/path';
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
@@ -167,13 +168,13 @@ export const useSettingsStore = defineStore('settings', () => {
                 : '';
             const list = Array.isArray(raw.treePinnedPaths)
               ? raw.treePinnedPaths.filter(
-                  (p): p is string => typeof p === 'string' && p.startsWith('/') && p !== '/'
+                  (p): p is string => typeof p === 'string' && isLocalFsPath(p) && !isRootPath(p)
                 )
               : [];
             if (
               legacyRoot &&
-              legacyRoot.startsWith('/') &&
-              legacyRoot !== '/' &&
+              isLocalFsPath(legacyRoot) &&
+              !isRootPath(legacyRoot) &&
               !legacyRoot.endsWith('://') &&
               !list.includes(legacyRoot)
             ) {

@@ -106,7 +106,7 @@
         <button
           class="ribbon-btn"
           :disabled="isTrash"
-          @click="ui.openDiskUsage(fs.activeTab?.path?.startsWith('/') && fs.activeTab?.path !== '/' ? fs.activeTab.path : fs.home)"
+          @click="ui.openDiskUsage(isLocalFsPath(fs.activeTab?.path || '') && !isRootPath(fs.activeTab?.path || '') ? fs.activeTab!.path : fs.home)"
         >
           <n-icon :size="20" :component="iconComponent('volume')" />
           <span>磁盘分析</span>
@@ -172,7 +172,7 @@ import { useFsStore, useSecondaryFsStore } from '../stores/fs';
 import { useSettingsStore } from '../stores/settings';
 import { useUiStore } from '../stores/ui';
 import { iconComponent } from '../icons';
-import { TRASH_PATH } from '../utils/path';
+import { isLocalFsPath, isRootPath, TRASH_PATH } from '../utils/path';
 
 const fs = useActiveFs();
 const primaryFs = useFsStore();
@@ -193,11 +193,11 @@ function openFolderCompare() {
   // 双栏模式始终左窗格为左侧、右窗格为右侧；单栏模式取当前窗格
   const leftFs = settingsStore.settings.dualPane ? primaryFs : fs;
   const p = leftFs.activeTab?.path;
-  const left = p && p.startsWith('/') && p !== '/' ? p : leftFs.home;
+  const left = p && isLocalFsPath(p) && !isRootPath(p) ? p : leftFs.home;
   let right = '';
   if (settingsStore.settings.dualPane) {
     const sp = secondaryFs.activeTab?.path;
-    if (sp && sp.startsWith('/') && sp !== '/' && sp !== left) right = sp;
+    if (sp && isLocalFsPath(sp) && !isRootPath(sp) && sp !== left) right = sp;
   }
   // 仅填充路径，由用户点击“开始对比”后再扫描，避免误选大目录卡顿
   ui.openCompare(left, right);

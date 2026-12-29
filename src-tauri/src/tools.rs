@@ -357,7 +357,15 @@ pub fn set_attributes(
     readonly: Option<bool>,
 ) -> Result<(), AppError> {
     let p = resolve_input(raw_path);
+    #[cfg(target_os = "windows")]
+    {
+        return crate::win::set_file_attributes(&p, hidden, readonly);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+    let _ = hidden;
     let md = fs::symlink_metadata(&p).map_err(AppError::from)?;
+    let _ = hidden;
     if let Some(ro) = readonly {
         let mut perms = md.permissions();
         #[cfg(unix)]
@@ -388,6 +396,7 @@ pub fn set_attributes(
         }
     }
     Ok(())
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -490,9 +499,9 @@ mod tests {
 }
 /* ---------------- Finder tags / comment / times ---------------- */
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 const TAG_XATTR: &str = "com.apple.metadata:_kMDItemUserTags";
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 const COMMENT_XATTR: &str = "com.apple.metadata:kMDItemFinderComment";
 
 // Linux 没有 Finder 元数据，使用标准的 user.* 扩展属性保存，跨文件系统通用
@@ -501,7 +510,7 @@ const TAG_XATTR_LINUX: &str = "user.winfile.tags";
 #[cfg(target_os = "linux")]
 const COMMENT_XATTR_LINUX: &str = "user.winfile.comment";
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn canonical_tag(raw: &str) -> Option<&'static str> {
     let name = raw.trim().split('\n').next().unwrap_or("").trim().to_lowercase();
     match name.as_str() {
@@ -534,7 +543,7 @@ pub fn read_tags(path: &Path) -> Vec<String> {
     out
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 pub fn read_tags(path: &Path) -> Vec<String> {
     let Some(bytes) = xattr::get(path, TAG_XATTR).ok().flatten() else {
         return vec![];
@@ -584,7 +593,7 @@ pub fn write_tags(raw_path: &str, tags: &[String]) -> Result<(), AppError> {
     xattr::set(&p, TAG_XATTR_LINUX, valid.join(",").as_bytes()).map_err(AppError::from)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 pub fn write_tags(raw_path: &str, tags: &[String]) -> Result<(), AppError> {
     let p = resolve_input(raw_path);
     if tags.is_empty() {
@@ -621,7 +630,66 @@ pub fn read_comment(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
+fn ads_path(raw_path: &str, stream: &str) -> std::path::PathBuf {
+    let p = resolve_input(raw_path);
+    std::path::PathBuf::from(format!("{}:{}", p.to_string_lossy(), stream))
+}
+
+#[cfg(target_os = "windows")]
+fn read_ads(raw_path: &str, stream: &str) -> String {
+    fs::read(ads_path(raw_path, stream))
+        .ok()
+        .map(|bytes| String::from_utf8_lossy(&bytes).to_string())
+        .unwrap_or_default()
+}
+
+#[cfg(target_os = "windows")]
+fn write_ads(raw_path: &str, stream: &str, text: &str) -> Result<(), AppError> {
+    let path = ads_path(raw_path, stream);
+    fs::write(&path, text.as_bytes()).map_err(AppError::from)
+}
+
+#[cfg(target_os = "windows")]
+pub fn read_tags(raw_path: &Path) -> Vec<String> {
+    let text = read_ads(&raw_path.to_string_lossy(), "winfile.tags");
+    let mut out: Vec<String> = Vec::new();
+    for raw in text.split(',') {
+        let Some(canon) = canonical_tag(raw) else {
+            continue;
+        };
+        if !out.iter().any(|x| x == canon) {
+            out.push(canon.to_string());
+        }
+    }
+    out
+}
+
+#[cfg(target_os = "windows")]
+pub fn write_tags(raw_path: &str, tags: &[String]) -> Result<(), AppError> {
+    let mut valid: Vec<&'static str> = Vec::new();
+    for t in tags {
+        if let Some(canon) = canonical_tag(t) {
+            if !valid.contains(&canon) {
+                valid.push(canon);
+            }
+        }
+    }
+    write_ads(raw_path, "winfile.tags", &valid.join(","))
+}
+
+#[cfg(target_os = "windows")]
+pub fn read_comment(path: &Path) -> String {
+    read_ads(&path.to_string_lossy(), "winfile.comment")
+}
+
+#[cfg(target_os = "windows")]
+pub fn write_comment(raw_path: &str, comment: &str) -> Result<(), AppError> {
+    let trimmed = if comment.trim().is_empty() { "" } else { comment };
+    write_ads(raw_path, "winfile.comment", trimmed)
+}
+
+#[cfg(target_os = "macos")]
 pub fn read_comment(path: &Path) -> String {
     let Some(bytes) = xattr::get(path, COMMENT_XATTR).ok().flatten() else {
         return String::new();
@@ -642,7 +710,7 @@ pub fn write_comment(raw_path: &str, comment: &str) -> Result<(), AppError> {
     xattr::set(&p, COMMENT_XATTR_LINUX, comment.as_bytes()).map_err(AppError::from)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 pub fn write_comment(raw_path: &str, comment: &str) -> Result<(), AppError> {
     let p = resolve_input(raw_path);
     if comment.trim().is_empty() {

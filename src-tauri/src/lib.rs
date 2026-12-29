@@ -14,6 +14,8 @@ mod state;
 mod tools;
 mod transfer;
 mod trash;
+#[cfg(target_os = "windows")]
+mod win;
 
 use state::AppState;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};

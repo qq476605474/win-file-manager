@@ -76,7 +76,7 @@ import {
 import { api, extractError, pickFiles, pickSavePath } from '../services/api';
 import { message } from '../services/feedback';
 import { useUiStore } from '../stores/ui';
-import { joinPath } from '../utils/path';
+import { isLocalFsPath, joinPath, relativeTo } from '../utils/path';
 
 type Algo = 'sha256' | 'sha1' | 'md5';
 interface CheckResult {
@@ -95,13 +95,11 @@ const summary = ref<{ ok: number; changed: number; missing: number } | null>(nul
 const results = ref<CheckResult[]>([]);
 
 const filePaths = computed(() =>
-  ui.checksumDialog.paths.filter((p) => !p.endsWith('/'))
+  ui.checksumDialog.paths.filter((p) => !p.endsWith('/') && !p.endsWith('\\'))
 );
 
 function relPath(p: string): string {
-  const base = ui.checksumDialog.baseDir.replace(/\/+$/, '');
-  if (base && p.startsWith(base + '/')) return p.slice(base.length + 1);
-  return p;
+  return relativeTo(ui.checksumDialog.baseDir, p).replace(/\\/g, '/');
 }
 
 function statusLabel(s: CheckResult['status']): string {
@@ -191,12 +189,12 @@ async function compareManifest() {
       return;
     }
     total.value = entries.length;
-    const base = ui.checksumDialog.baseDir.replace(/\/+$/, '');
+    const base = ui.checksumDialog.baseDir;
     const list: CheckResult[] = [];
     for (const ent of entries) {
       done.value++;
       statusText.value = `正在比对… ${done.value}/${total.value}`;
-      const fullPath = ent.rel.startsWith('/') ? ent.rel : joinPath(base, ent.rel);
+      const fullPath = isLocalFsPath(ent.rel) ? ent.rel : joinPath(base, ent.rel);
       const row = { path: ent.rel, detail: '' };
       try {
         const hash = (await api.computeFileHash(fullPath, algo.value)).toLowerCase();

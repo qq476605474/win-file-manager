@@ -283,7 +283,8 @@ import { dialog, message } from '../services/feedback';
 import { iconComponent } from '../icons';
 import { formatDate, formatSize } from '../utils/format';
 import { t } from '../utils/i18n';
-import { basename, parentPath, TRASH_PATH } from '../utils/path';
+import { basename, isLocalFsPath, parentPath, TRASH_PATH } from '../utils/path';
+import { writeClipboardText } from '../utils/inputClipboard';
 import type {
   DiskUsageChild,
   DiskUsageDir,
@@ -441,7 +442,7 @@ function childPercent(size: number, total: number): number {
 
 async function startScan(dir: string) {
   const target = (dir || '').trim();
-  if (!target || !target.startsWith('/') || target === TRASH_PATH) {
+  if (!target || !isLocalFsPath(target) || target === TRASH_PATH) {
     message.error('请选择一个本地文件夹或磁盘');
     return;
   }
@@ -500,15 +501,9 @@ async function openChild(c: DiskUsageChild) {
 }
 
 async function copyPathText(path: string) {
-  try {
-    await navigator.clipboard.writeText(path);
-  } catch {
-    try {
-      await api.clipboardWriteText(path);
-    } catch (e) {
-      message.error(extractError(e));
-      return;
-    }
+  if (!(await writeClipboardText(path))) {
+    message.error('复制失败');
+    return;
   }
   message.success('已复制路径');
 }

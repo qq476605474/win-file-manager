@@ -5,6 +5,19 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+
+/// 在 Windows 上以隐藏控制台窗口方式运行外部命令（如 7-Zip 控制台程序）
+fn hidden_cmd(cmd: &mut Command) {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(crate::win::CREATE_NO_WINDOW);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = cmd;
+    }
+}
 use tauri::{AppHandle, Emitter};
 
 #[derive(Serialize, Clone)]
@@ -161,6 +174,30 @@ pub fn find_7zz() -> Option<String> {
             return Some(c.to_string());
         }
     }
+    #[cfg(target_os = "windows")]
+    {
+        let win_candidates = [
+            "C:\\Program Files\\7-Zip\\7zz.exe",
+            "C:\\Program Files\\7-Zip\\7z.exe",
+            "C:\\Program Files (x86)\\7-Zip\\7zz.exe",
+            "C:\\Program Files (x86)\\7-Zip\\7z.exe",
+        ];
+        for c in win_candidates {
+            if Path::new(c).exists() {
+                return Some(c.to_string());
+            }
+        }
+        for name in ["7zz", "7z"] {
+            if let Ok(out) = crate::win::hidden_output("where", &[name]) {
+                if let Some(first) = String::from_utf8_lossy(&out).lines().next() {
+                    let p = first.trim();
+                    if !p.is_empty() && Path::new(p).exists() {
+                        return Some(p.to_string());
+                    }
+                }
+            }
+        }
+    }
     None
 }
 
@@ -250,6 +287,7 @@ fn list_external(path: &Path, password: Option<&str>) -> Result<Vec<ArchiveEntry
         ));
     };
     let mut cmd = Command::new(&bin);
+    hidden_cmd(&mut cmd);
     cmd.env("LC_ALL", "C");
     cmd.stdin(Stdio::null());
     cmd.arg("l").arg("-slt");
@@ -561,6 +599,7 @@ fn extract_impl(
                 ));
             };
             let mut cmd = Command::new(&bin);
+    hidden_cmd(&mut cmd);
             cmd.env("LC_ALL", "C");
             cmd.stdin(Stdio::null());
             cmd.arg("x").arg("-y").arg("-bd");
@@ -628,6 +667,7 @@ pub fn verify_password(raw_path: &str, password: &str) -> Result<bool, AppError>
                 ));
             };
             let mut cmd = Command::new(&bin);
+    hidden_cmd(&mut cmd);
             cmd.env("LC_ALL", "C");
             cmd.stdin(Stdio::null());
             cmd.arg("t").arg("-y").arg("-bd");
@@ -824,6 +864,7 @@ pub fn compress_advanced(
         let name = default_archive_name(&paths, opts.name.as_deref(), format);
         let target = unique_path(&dest_dir.join(name));
         let mut cmd = Command::new(&bin);
+    hidden_cmd(&mut cmd);
         cmd.env("LC_ALL", "C");
         cmd.stdin(Stdio::null());
         cmd.arg("a").arg("-y").arg("-bd");
@@ -1037,6 +1078,7 @@ fn run_7zz_update(
     };
     let archive = resolve_input(raw_archive);
     let mut cmd = Command::new(&bin);
+    hidden_cmd(&mut cmd);
     cmd.env("LC_ALL", "C");
     cmd.stdin(Stdio::null());
     cmd.arg(op).arg("-y").arg("-bd");

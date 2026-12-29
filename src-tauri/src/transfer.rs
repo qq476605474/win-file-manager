@@ -299,7 +299,20 @@ fn process_entry(
             }
             return Ok(target_buf);
         }
-        #[cfg(not(unix))]
+        #[cfg(target_os = "windows")]
+        {
+            let is_dir = fs::metadata(src).map(|m| m.is_dir()).unwrap_or(false);
+            if is_dir {
+                std::os::windows::fs::symlink_dir(&link, &target_buf).map_err(AppError::from)?;
+            } else {
+                std::os::windows::fs::symlink_file(&link, &target_buf).map_err(AppError::from)?;
+            }
+            if op == "move" {
+                let _ = fs::remove_file(src);
+            }
+            return Ok(target_buf);
+        }
+        #[cfg(all(not(unix), not(target_os = "windows")))]
         {
             let _ = link;
             copy_any_simple(src, &target_buf)?;

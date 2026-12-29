@@ -1030,7 +1030,9 @@
     "文件备注": "Comentario del archivo",
     "备注保存在文件扩展属性中（仅本应用可见）": "El comentario se guarda en los atributos extendidos del archivo (visible solo en esta aplicación)",
     "一款交互与外观贴近 Windows 资源管理器的跨平台文件管理器。支持多标签、双栏与预览窗格、批量重命名、重复文件查找、压缩包浏览解压、图片/视频缩略图与预览等常用功能。": "Un gestor de archivos multiplataforma con interfaz y flujo de trabajo al estilo del Explorador de Windows. Admite pestañas, doble panel, panel de vista previa, cambio de nombre masivo, búsqueda de duplicados, exploración/extracción de archivos comprimidos, miniaturas y vistas previas de imágenes y vídeos.",
-    "批量重命名、重复文件查找、文件属性与哈希、文件标签与备注编辑": "Cambio de nombre masivo, búsqueda de duplicados, propiedades y hashes de archivos, edición de etiquetas y comentarios del archivo"
+    "批量重命名、重复文件查找、文件属性与哈希、文件标签与备注编辑": "Cambio de nombre masivo, búsqueda de duplicados, propiedades y hashes de archivos, edición de etiquetas y comentarios del archivo",
+    "在文件资源管理器中显示": "Mostrar en el Explorador de archivos",
+    "备注保存在文件元数据中（仅本应用可见）": "El comentario se guarda en los metadatos del archivo (visible solo en esta aplicación)"
   },
   "patterns": {
     " · $1/$2 items": " · $1/$2 elementos",

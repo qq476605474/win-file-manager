@@ -96,12 +96,16 @@ pub fn get_sidebar() -> Result<SidebarData, AppError> {
 #[tauri::command]
 pub fn complete_path(input: String) -> Result<Vec<String>, AppError> {
     let raw = input.trim().to_string();
+    let sep = std::path::MAIN_SEPARATOR;
     if raw.is_empty() || raw == "~" {
         let home = home_dir();
-        return Ok(vec![format!("{}/", home.to_string_lossy())]);
+        return Ok(vec![format!("{}{}", home.to_string_lossy(), sep)]);
     }
     let path = resolve_input(&raw);
-    let (dir, prefix) = if raw.ends_with('/') {
+    let is_drive_only = raw.len() == 2
+        && raw.as_bytes()[0].is_ascii_alphabetic()
+        && raw.as_bytes()[1] == b':';
+    let (dir, prefix) = if raw.ends_with('/') || raw.ends_with('\\') || is_drive_only {
         (path.clone(), String::new())
     } else {
         (
@@ -126,7 +130,7 @@ pub fn complete_path(input: String) -> Result<Vec<String>, AppError> {
                 continue;
             }
             if prefix.is_empty() || name.to_lowercase().starts_with(&prefix_lower) {
-                out.push(format!("{}/", p.to_string_lossy()));
+                out.push(format!("{}{}", p.to_string_lossy(), sep));
             }
         }
     }
@@ -681,7 +685,76 @@ fn generate_thumbnail(data_dir: &Path, raw_path: &str, size: u32) -> Result<Stri
             let _ = fs::write(&cache_path, &out);
             out
         }
-        #[cfg(all(not(target_os = "macos"), not(target_os = "linux")))]
+        #[cfg(target_os = "windows")]
+        {
+            // Windows 下通过 WinRT StorageFile.GetThumbnailAsync 调用系统缩略图提供程序
+            // （支持图片、视频以及已安装编解码器/处理程序的文件），再由 System.Drawing 转存为 PNG。
+            const THUMB_PS: &str = r#"param([string]$Path, [int]$Size, [string]$Out)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+Add-Type -AssemblyName System.Drawing
+$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+function Await($WinRtTask, $ResultType) {
+  $asTask = $asTaskGeneric.MakeGenericMethod($ResultType)
+  $netTask = $asTask.Invoke($null, @($WinRtTask))
+  $netTask.Wait(-1) | Out-Null
+  $netTask.Result
+}
+[void][Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
+$file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($Path)) ([Windows.Storage.StorageFile])
+$thumb = Await ($file.GetThumbnailAsync([Windows.Storage.FileProperties.ThumbnailMode]::PicturesView, [uint32]$Size, [Windows.Storage.FileProperties.ThumbnailOptions]::UseCurrentScale)) ([Windows.Storage.FileProperties.StorageItemThumbnail])
+if ($null -eq $thumb) { exit 2 }
+$stream = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($thumb)
+$ms = New-Object System.IO.MemoryStream
+$stream.CopyTo($ms)
+$ms.Position = 0
+$img = [System.Drawing.Image]::FromStream($ms)
+$img.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
+$img.Dispose()
+$ms.Dispose()
+$stream.Dispose()
+"#;
+            let helper = data_dir.join("windows-thumb.ps1");
+            let _ = fs::write(&helper, THUMB_PS);
+            let tmp = cache_dir.join(format!(".tmp-{}-{}.png", hash, now_millis()));
+            let _ = fs::remove_file(&tmp);
+            let size_s = size.to_string();
+            let helper_s = helper.to_string_lossy().to_string();
+            let path_s = path.to_string_lossy().to_string();
+            let tmp_s = tmp.to_string_lossy().to_string();
+            let ok = crate::win::hidden_output(
+                "powershell.exe",
+                &[
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    &helper_s,
+                    "-Path",
+                    &path_s,
+                    "-Size",
+                    &size_s,
+                    "-Out",
+                    &tmp_s,
+                ],
+            )
+            .map(|_| tmp.metadata().map(|m| m.len() > 0).unwrap_or(false))
+            .unwrap_or(false);
+            if !ok {
+                let _ = fs::remove_file(&tmp);
+                return Err(AppError::new("THUMBNAIL_FAILED", "无法生成缩略图"));
+            }
+            let out = fs::read(&tmp).map_err(AppError::from)?;
+            let _ = fs::remove_file(&tmp);
+            let _ = fs::write(&cache_path, &out);
+            out
+        }
+        #[cfg(all(
+            not(target_os = "macos"),
+            not(target_os = "linux"),
+            not(target_os = "windows")
+        ))]
         {
             return Err(AppError::new("UNSUPPORTED", "当前平台暂不支持缩略图"));
         }
@@ -1598,7 +1671,7 @@ fn compute_folder_size(path: &Path, cancel: &Arc<AtomicBool>) -> Result<FolderSi
                 stack.push(item.path());
             } else if ft.is_file() {
                 if let Ok(md) = item.metadata() {
-                    let duplicate = match crate::fs_util::hardlink_key(&md) {
+                    let duplicate = match crate::fs_util::hardlink_key(&item.path(), &md) {
                         Some(key) => !seen_inodes.insert(key),
                         None => false,
                     };

@@ -73,6 +73,10 @@ describe('i18n', () => {
     expect(translateText('备注保存在文件扩展属性中（仅本应用可见）')).toBe(
       "Comment is stored in the file's extended attributes (visible in this app only)"
     );
+    expect(translateText('在文件资源管理器中显示')).toBe('Show in File Explorer');
+    expect(translateText('备注保存在文件元数据中（仅本应用可见）')).toBe(
+      "Comment is stored in the file's metadata (visible in this app only)"
+    );
 
     setLocale('zh-TW');
     expect(translateText('✓ 详细信息')).toBe('✓ 詳細資訊');

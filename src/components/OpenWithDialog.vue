@@ -69,6 +69,7 @@ import { useUiStore } from '../stores/ui';
 import { useActiveFs } from '../stores/pane';
 import { iconComponent } from '../icons';
 import { basename } from '../utils/path';
+import { isWindowsPlatform } from '../utils/platform';
 import { api, extractError, pickApplication } from '../services/api';
 import { message } from '../services/feedback';
 
@@ -120,7 +121,11 @@ async function setDefault() {
   if (!selectedPath.value || ui.openWith.paths.length !== 1) return;
   try {
     await api.setDefaultApp(ui.openWith.paths[0], selectedPath.value);
-    message.success('已设为默认打开方式');
+    message.success(
+      isWindowsPlatform()
+        ? '已打开系统“打开方式”窗口，请选择应用并勾选“始终使用此应用”'
+        : '已设为默认打开方式'
+    );
     ui.closeOpenWith();
   } catch (e) {
     message.error(extractError(e));

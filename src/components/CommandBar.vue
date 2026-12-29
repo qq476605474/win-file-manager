@@ -273,7 +273,7 @@ import { useSettingsStore } from '../stores/settings';
 import { useUiStore } from '../stores/ui';
 import { useRemoteStore } from '../stores/remote';
 import { icon, iconComponent } from '../icons';
-import { TRASH_PATH } from '../utils/path';
+import { isLocalFsPath, isRootPath, TRASH_PATH } from '../utils/path';
 import type {
   AttrFilterDateMode,
   AttrFilterKind,
@@ -463,11 +463,11 @@ function openFolderCompare() {
   // 双栏模式始终左窗格为左侧、右窗格为右侧；单栏模式取当前窗格
   const leftFs = settingsStore.settings.dualPane ? primaryFs : fs;
   const p = leftFs.activeTab?.path;
-  const left = p && p.startsWith('/') && p !== '/' ? p : leftFs.home;
+  const left = p && isLocalFsPath(p) && !isRootPath(p) ? p : leftFs.home;
   let right = '';
   if (settingsStore.settings.dualPane) {
     const sp = secondaryFs.activeTab?.path;
-    if (sp && sp.startsWith('/') && sp !== '/' && sp !== left) right = sp;
+    if (sp && isLocalFsPath(sp) && !isRootPath(sp) && sp !== left) right = sp;
   }
   // 仅填充路径，由用户点击“开始对比”后再扫描，避免误选大目录卡顿
   ui.openCompare(left, right);
@@ -477,7 +477,7 @@ function onToolsSelect(key: string) {
   if (key === 'globalsearch') ui.openGlobalSearch();
   else if (key === 'diskusage') {
     const p = fs.activeTab?.path;
-    ui.openDiskUsage(p && p.startsWith('/') && p !== '/' ? p : fs.home);
+    ui.openDiskUsage(p && isLocalFsPath(p) && !isRootPath(p) ? p : fs.home);
   } else if (key === 'compare') openFolderCompare();
   else if (key === 'duplicates') ui.openDuplicates(fs.activeTab?.path || fs.home);
   else if (key === 'batchrename') ui.openBatchRename(fs.selectedPaths);

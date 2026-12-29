@@ -146,8 +146,17 @@ pub fn resolve_input(input: &str) -> PathBuf {
     if t == "~" {
         return home;
     }
-    if let Some(rest) = t.strip_prefix("~/") {
+    if let Some(rest) = t.strip_prefix("~/").or_else(|| t.strip_prefix("~\\")) {
         return home.join(rest);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if t.len() == 2
+            && t.as_bytes()[0].is_ascii_alphabetic()
+            && t.as_bytes()[1] == b':'
+        {
+            return PathBuf::from(format!("{}\\", t));
+        }
     }
     let p = PathBuf::from(t);
     if p.is_absolute() {
@@ -168,7 +177,7 @@ pub fn normalize_display_path(path: &Path) -> String {
 
 /// 硬链接去重键：只在同一文件的硬链接数 > 1 时返回 (dev, ino)
 #[cfg(unix)]
-pub fn hardlink_key(md: &fs::Metadata) -> Option<(u64, u64)> {
+pub fn hardlink_key(_path: &Path, md: &fs::Metadata) -> Option<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
     if md.nlink() > 1 {
         Some((md.dev(), md.ino()))
@@ -177,8 +186,13 @@ pub fn hardlink_key(md: &fs::Metadata) -> Option<(u64, u64)> {
     }
 }
 
-#[cfg(not(unix))]
-pub fn hardlink_key(_md: &fs::Metadata) -> Option<(u64, u64)> {
+#[cfg(target_os = "windows")]
+pub fn hardlink_key(path: &Path, _md: &fs::Metadata) -> Option<(u64, u64)> {
+    crate::win::hardlink_key_for_path(path)
+}
+
+#[cfg(all(not(unix), not(target_os = "windows")))]
+pub fn hardlink_key(_path: &Path, _md: &fs::Metadata) -> Option<(u64, u64)> {
     None
 }
 
@@ -189,7 +203,12 @@ fn is_hidden_os(meta: &fs::Metadata, name: &str) -> bool {
     name.starts_with('.') || (meta.st_flags() & UF_HIDDEN) != 0
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+fn is_hidden_os(meta: &fs::Metadata, name: &str) -> bool {
+    name.starts_with('.') || crate::win::is_hidden(meta)
+}
+
+#[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
 fn is_hidden_os(_meta: &fs::Metadata, name: &str) -> bool {
     name.starts_with('.')
 }
@@ -252,6 +271,51 @@ pub fn read_entries(dir: &Path) -> Result<Vec<Entry>, AppError> {
     Ok(out)
 }
 
+#[cfg(target_os = "windows")]
+pub fn breadcrumb(path: &Path) -> Vec<Crumb> {
+    use std::path::Component;
+    let mut out: Vec<Crumb> = Vec::new();
+    let mut cur = PathBuf::new();
+    let mut prefix = String::new();
+    for comp in path.components() {
+        cur.push(comp.as_os_str());
+        match comp {
+            Component::Prefix(p) => {
+                prefix = p
+                    .as_os_str()
+                    .to_string_lossy()
+                    .trim_end_matches(['\\', '/'])
+                    .to_string();
+            }
+            Component::RootDir => {
+                let p = normalize_display_path(&cur);
+                let name = if prefix.is_empty() {
+                    p.clone()
+                } else {
+                    prefix.clone()
+                };
+                out.push(Crumb { name, path: p });
+            }
+            Component::Normal(part) => {
+                out.push(Crumb {
+                    name: part.to_string_lossy().to_string(),
+                    path: normalize_display_path(&cur),
+                });
+            }
+            _ => {}
+        }
+    }
+    if out.is_empty() {
+        let p = normalize_display_path(path);
+        out.push(Crumb {
+            name: p.clone(),
+            path: p,
+        });
+    }
+    out
+}
+
+#[cfg(not(target_os = "windows"))]
 pub fn breadcrumb(path: &Path) -> Vec<Crumb> {
     let mut out: Vec<Crumb> = Vec::new();
     let mut cur = PathBuf::new();
@@ -318,8 +382,24 @@ pub fn validate_name(name: &str) -> Result<(), AppError> {
         return Err(AppError::new("INVALID_NAME", "名称不能包含 / 或空字符"));
     }
     #[cfg(windows)]
-    if name.chars().any(|c| matches!(c, '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')) {
-        return Err(AppError::new("INVALID_NAME", "名称包含非法字符"));
+    {
+        if name
+            .chars()
+            .any(|c| matches!(c, '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+            || name.ends_with('.')
+            || name.ends_with(' ')
+        {
+            return Err(AppError::new("INVALID_NAME", "名称包含非法字符"));
+        }
+        let stem = name.split('.').next().unwrap_or(name).to_uppercase();
+        let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || (stem.len() == 4
+                && (stem.starts_with("COM") || stem.starts_with("LPT"))
+                && stem.as_bytes()[3].is_ascii_digit()
+                && stem.as_bytes()[3] != b'0');
+        if reserved {
+            return Err(AppError::new("INVALID_NAME", "名称包含非法字符"));
+        }
     }
     Ok(())
 }
@@ -333,7 +413,7 @@ pub fn unique_path(candidate: &Path) -> PathBuf {
     if !path_exists(candidate) {
         return candidate.to_path_buf();
     }
-    let parent = candidate.parent().unwrap_or_else(|| Path::new("/"));
+    let parent = candidate.parent().unwrap_or_else(|| Path::new(""));
     let file_name = candidate
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
@@ -399,6 +479,16 @@ pub fn copy_any_simple(src: &Path, target: &Path) -> Result<(), AppError> {
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(link, target).map_err(AppError::from)?;
+            return Ok(());
+        }
+        #[cfg(windows)]
+        {
+            let is_dir = fs::metadata(src).map(|m| m.is_dir()).unwrap_or(false);
+            if is_dir {
+                std::os::windows::fs::symlink_dir(&link, target).map_err(AppError::from)?;
+            } else {
+                std::os::windows::fs::symlink_file(&link, target).map_err(AppError::from)?;
+            }
             return Ok(());
         }
     }

@@ -75,8 +75,8 @@ impl InnerEntry {
     }
 
     fn name(&self) -> &str {
-        let p = self.path.trim_end_matches('/');
-        p.rsplit('/').next().unwrap_or("")
+        let p = self.path.trim_end_matches(['/', '\\']);
+        p.rsplit(['/', '\\']).next().unwrap_or("")
     }
 
     fn hidden(&self) -> bool {
@@ -104,8 +104,8 @@ impl PersistedEntry {
     fn into_entry(self) -> InnerEntry {
         let name = self
             .path
-            .trim_end_matches('/')
-            .rsplit('/')
+            .trim_end_matches(['/', '\\'])
+            .rsplit(['/', '\\'])
             .next()
             .unwrap_or("")
             .to_string();
@@ -636,8 +636,9 @@ impl IndexState {
             .filter(|t| !t.is_empty())
             .map(|t| t.to_string())
             .collect();
-        let name_tokens: Vec<&String> = tokens.iter().filter(|t| !t.contains('/')).collect();
-        let path_tokens: Vec<&String> = tokens.iter().filter(|t| t.contains('/')).collect();
+        let is_path_token = |t: &String| t.contains('/') || t.contains('\\');
+        let name_tokens: Vec<&String> = tokens.iter().filter(|t| !is_path_token(t)).collect();
+        let path_tokens: Vec<&String> = tokens.iter().filter(|t| is_path_token(t)).collect();
         let exts: Vec<String> = q
             .extension
             .split(|c| c == ',' || c == ';' || c == ' ')
@@ -701,8 +702,11 @@ impl IndexState {
                 continue;
             }
             if !path_tokens.is_empty() {
-                let pl = e.path.to_lowercase();
-                if !path_tokens.iter().all(|t| pl.contains(t.as_str())) {
+                let pl = e.path.to_lowercase().replace('\\', "/");
+                if !path_tokens
+                    .iter()
+                    .all(|t| pl.contains(&t.replace('\\', "/")))
+                {
                     continue;
                 }
             }
@@ -770,8 +774,14 @@ fn paths_ignored(path: &Path, roots: &[String], include_hidden: bool) -> bool {
 }
 
 fn remove_under(entries: &mut Vec<InnerEntry>, prefix: &str) {
-    let pref_slash = format!("{}/", prefix.trim_end_matches('/'));
-    entries.retain(|e| e.path.as_ref() != prefix && !e.path.starts_with(&pref_slash));
+    let trimmed = prefix.trim_end_matches(['/', '\\']);
+    let sep = std::path::MAIN_SEPARATOR;
+    let pref_native = format!("{}{}", trimmed, sep);
+    let pref_slash = format!("{}/", trimmed);
+    entries.retain(|e| {
+        let p = e.path.as_ref();
+        p != prefix && !p.starts_with(&pref_native) && !p.starts_with(&pref_slash)
+    });
 }
 
 fn add_subtree(

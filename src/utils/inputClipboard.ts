@@ -8,14 +8,15 @@ export function setNativeInputValue(input: HTMLInputElement, value: string) {
 }
 
 export async function writeClipboardText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    // fall through to backend
-  }
+  // 优先走 Rust 后端，避免 WebView2 弹出剪贴板权限请求
   try {
     await api.clipboardWriteText(text);
+    return true;
+  } catch {
+    // fall through to web api
+  }
+  try {
+    await navigator.clipboard.writeText(text);
     return true;
   } catch {
     return false;
@@ -24,12 +25,12 @@ export async function writeClipboardText(text: string): Promise<boolean> {
 
 export async function readClipboardText(): Promise<string | null> {
   try {
-    return await navigator.clipboard.readText();
+    return await api.clipboardReadText();
   } catch {
-    // fall through to backend
+    // fall through to web api
   }
   try {
-    return await api.clipboardReadText();
+    return await navigator.clipboard.readText();
   } catch {
     return null;
   }

@@ -1,4 +1,4 @@
-import { splitNameForRename } from './path';
+import { parentPath, splitNameForRename } from './path';
 
 export interface BatchRenameOptions {
   find: string;
@@ -140,12 +140,12 @@ export function computeRenamePreview(
   const counts = new Map<string, number>();
   for (const it of out) {
     if (it.error) continue;
-    const key = `${it.from.slice(0, it.from.lastIndexOf('/'))}|${it.newName.toLowerCase()}`;
+    const key = `${parentPath(it.from)}|${it.newName.toLowerCase()}`;
     counts.set(key, (counts.get(key) || 0) + 1);
   }
   for (const it of out) {
     if (it.error) continue;
-    const key = `${it.from.slice(0, it.from.lastIndexOf('/'))}|${it.newName.toLowerCase()}`;
+    const key = `${parentPath(it.from)}|${it.newName.toLowerCase()}`;
     if ((counts.get(key) || 0) > 1) {
       it.error = '目标名称重复';
     }

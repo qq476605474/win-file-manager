@@ -1030,7 +1030,9 @@
     "文件备注": "Datei-Kommentar",
     "备注保存在文件扩展属性中（仅本应用可见）": "Der Kommentar wird in den erweiterten Attributen der Datei gespeichert (nur in dieser App sichtbar)",
     "一款交互与外观贴近 Windows 资源管理器的跨平台文件管理器。支持多标签、双栏与预览窗格、批量重命名、重复文件查找、压缩包浏览解压、图片/视频缩略图与预览等常用功能。": "Ein plattformübergreifender Dateimanager mit Oberfläche und Bedienung im Stil des Windows-Explorers. Unterstützt Tabs, zweigeteilte Ansicht, Vorschaubereich, Stapelumbenennung, Duplikatsuche, Archivnavigation und -extraktion, Bild-/Videovorschaubilder und Vorschauen.",
-    "批量重命名、重复文件查找、文件属性与哈希、文件标签与备注编辑": "Stapelumbenennung, Duplikatsuche, Dateieigenschaften & Hashes, Datei-Tags und Kommentare bearbeiten"
+    "批量重命名、重复文件查找、文件属性与哈希、文件标签与备注编辑": "Stapelumbenennung, Duplikatsuche, Dateieigenschaften & Hashes, Datei-Tags und Kommentare bearbeiten",
+    "在文件资源管理器中显示": "Im Datei-Explorer anzeigen",
+    "备注保存在文件元数据中（仅本应用可见）": "Der Kommentar wird in den Metadaten der Datei gespeichert (nur in dieser App sichtbar)"
   },
   "patterns": {
     " · $1/$2 items": " · $1/$2 Elemente",
