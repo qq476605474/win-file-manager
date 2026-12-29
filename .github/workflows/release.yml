@@ -20,6 +20,9 @@ jobs:
           - platform: ubuntu-22.04
             label: Linux
             args: --bundles deb,rpm,appimage --config src-tauri/tauri.updater.conf.json
+          - platform: windows-latest
+            label: Windows
+            args: --bundles nsis --config src-tauri/tauri.updater.conf.json
     runs-on: ${{ matrix.platform }}
     steps:
       - name: Checkout
@@ -67,10 +70,11 @@ jobs:
           releaseBody: |
             ## WinFile ${{ github.ref_name }}
 
-            Windows-style file manager for macOS and Linux.
+            Windows-style file manager for macOS, Linux and Windows.
 
             - macOS: `.app` / `.dmg`
             - Linux: `.deb` / `.rpm` / `.AppImage`
+            - Windows: NSIS `.exe` installer
 
             See README.md for details (multiple languages available).
           releaseDraft: false

@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | 繁體中文 | [Français](README.fr.md) | [Deutsch](README.de.md) | [Italiano](README.it.md) | [Español](README.es.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
 
-一款以 macOS 為優先的檔案管理器，操作方式與體驗貼近 Windows 檔案總管。後端採用 Rust + Tauri 2，並透過平台抽象層預留未來支援 Windows / Linux 的擴充能力。目前以 macOS 為主要目標，另包含 Linux CI 建置工作流程。
+一款支援 macOS、Linux 與 Windows、操作方式與體驗貼近 Windows 檔案總管的檔案管理器。後端採用 Rust + Tauri 2，並透過平台抽象層適配各系統；三個平台的安裝套件均由 GitHub Actions 建置。
 
 ## 功能
 
@@ -76,7 +76,7 @@
 
 ## 已知限制
 
-- 以 macOS 為優先。Linux 套件（`.deb` / `.rpm` / AppImage）於 GitHub Actions 建置；不提供 Windows 封裝。
+- macOS（`.dmg` / `.app`）、Linux（`.deb` / `.rpm` / AppImage）與 Windows（NSIS `.exe` 安裝套件）均由 GitHub Actions 建置。
 - 檢視/解壓縮/建立 7z、rar 與分卷壓縮檔需要 `7zz`；RAR 僅支援讀取/解壓縮；ZIP 原地編輯會拒絕加密壓縮檔。
 - 原生拖出與跨視窗拖放依賴 macOS `NSDraggingSession`；目前拖入本應用程式的其他視窗時會以複製方式處理。
 - 應用程式選單包含系統服務子選單，但本應用程式本身未註冊為 Finder 右鍵選單的服務提供者。

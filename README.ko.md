@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Italiano](README.it.md) | [Español](README.es.md) | [日本語](README.ja.md) | 한국어
 
-macOS를 우선으로 하면서 Windows 파일 탐색기처럼 느껴지고 동작하도록 설계된 파일 관리자입니다. 백엔드는 Rust + Tauri 2를 사용하며, 향후 Windows / Linux 지원을 위한 플랫폼 추상화 계층을 갖추고 있습니다. macOS가 주요 타깃이며 Linux CI 빌드 워크플로가 포함되어 있습니다.
+macOS, Linux, Windows에서 Windows 파일 탐색기처럼 느껴지고 동작하도록 설계된 파일 관리자입니다. 백엔드는 Rust + Tauri 2를 사용하며 플랫폼 추상화 계층을 갖추고 있습니다. 세 플랫폼용 패키지는 GitHub Actions에서 빌드됩니다.
 
 ## 기능
 
@@ -76,7 +76,7 @@ macOS를 우선으로 하면서 Windows 파일 탐색기처럼 느껴지고 동�
 
 ## 알려진 제한 사항
 
-- macOS 우선입니다. Linux 패키지(`.deb` / `.rpm` / AppImage)는 GitHub Actions에서 빌드되며 Windows 패키징은 제공되지 않습니다.
+- macOS(`.dmg` / `.app`), Linux(`.deb` / `.rpm` / AppImage), Windows(NSIS `.exe` 설치 프로그램) 패키지는 GitHub Actions에서 빌드됩니다.
 - 7z, rar, 분할 압축 파일의 보기/추출/생성에는 `7zz`가 필요합니다. RAR은 읽기/추출 전용이며, ZIP 파일 내 직접 편집은 암호화된 압축 파일을 거부합니다.
 - 네이티브 드래그 아웃 및 창 간 드롭은 macOS `NSDraggingSession`에 의존합니다. 현재 이 앱의 다른 창으로 드롭하면 복사됩니다.
 - 앱 메뉴에는 시스템 Services 하위 메뉴가 포함되어 있지만, 앱 자체는 Finder 컨텍스트 메뉴 서비스 제공자로 등록되지 않았습니다.

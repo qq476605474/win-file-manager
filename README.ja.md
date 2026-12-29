@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Italiano](README.it.md) | [Español](README.es.md) | 日本語 | [한국어](README.ko.md)
 
-Windows エクスプローラーのように使えることを目指した、macOS 優先のファイルマネージャーです。バックエンドは Rust + Tauri 2 で構成され、将来の Windows / Linux 対応に向けたプラットフォーム抽象化レイヤーを備えています。macOS を主なターゲットとし、Linux 向けの CI ビルドワークフローも含まれます。
+Windows エクスプローラーのように使えることを目指した、macOS・Linux・Windows 向けのファイルマネージャーです。バックエンドは Rust + Tauri 2 で構成され、プラットフォーム抽象化レイヤーを備えています。3 プラットフォーム向けのパッケージは GitHub Actions でビルドされます。
 
 ## 機能
 
@@ -76,7 +76,7 @@ Windows エクスプローラーのように使えることを目指した、mac
 
 ## 既知の制限
 
-- macOS 優先です。Linux パッケージ（`.deb` / `.rpm` / AppImage）は GitHub Actions でビルドされますが、Windows 向けのパッケージングは提供していません。
+- macOS（`.dmg` / `.app`）、Linux（`.deb` / `.rpm` / AppImage）、Windows（NSIS `.exe` インストーラー）のパッケージは GitHub Actions でビルドされます。
 - 7z、rar、分割アーカイブの閲覧/展開/作成には `7zz` が必要です。RAR は閲覧/展開のみ対応し、ZIP のインプレース編集は暗号化アーカイブを拒否します。
 - ネイティブのドラッグアウトとウィンドウ間ドロップは macOS の `NSDraggingSession` に依存します。現在、このアプリの別ウィンドウへのドロップはコピーとして処理されます。
 - アプリメニューにはシステムのサービスサブメニューが含まれますが、アプリ自体は Finder のコンテキストメニューのサービスプロバイダーとして登録されていません。

@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Italiano](README.it.md) | [Español](README.es.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
 
-A macOS-first file manager designed to feel and work like Windows File Explorer. The backend uses Rust + Tauri 2 with a platform abstraction layer for future Windows / Linux support. macOS is the primary target; a Linux CI build workflow is included.
+A file manager for macOS, Linux, and Windows designed to feel and work like Windows File Explorer. The backend uses Rust + Tauri 2 with a platform abstraction layer. Packages for all three platforms are built in GitHub Actions.
 
 ## Features
 
@@ -76,7 +76,7 @@ A macOS-first file manager designed to feel and work like Windows File Explorer.
 
 ## Known limitations
 
-- macOS-first. Linux packages (`.deb` / `.rpm` / AppImage) are built in GitHub Actions; Windows packaging is not provided.
+- macOS (`.dmg` / `.app`), Linux (`.deb` / `.rpm` / AppImage) and Windows (NSIS `.exe` installer) packages are built in GitHub Actions.
 - Viewing/extracting/creating 7z, rar, and split archives requires `7zz`; RAR is read/extract-only; in-place ZIP editing rejects encrypted archives.
 - Native drag-out and cross-window drops rely on macOS `NSDraggingSession`; drops into another window of this app currently copy.
 - The app menu includes the system Services submenu, but the app itself is not registered as a Finder context-menu service provider.

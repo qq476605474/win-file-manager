@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文 | [繁體中文](README.zh-TW.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Italiano](README.it.md) | [Español](README.es.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
 
-一款 macOS 优先、交互与外观贴近 Windows 资源管理器的文件管理器。后端使用 Rust + Tauri 2，通过平台适配层预留 Windows / Linux 扩展能力；当前重点支持 macOS，并提供 Linux 构建工作流。
+一款支持 macOS、Linux 与 Windows、交互与外观贴近 Windows 资源管理器的文件管理器。后端使用 Rust + Tauri 2，通过平台适配层适配各系统；三个平台的安装包均由 GitHub Actions 构建。
 
 ## 主要功能
 
@@ -76,7 +76,7 @@
 
 ## 已知限制
 
-- 主要面向 macOS；Linux 通过 GitHub Actions 构建 `.deb` / `.rpm` / AppImage；Windows 暂不提供打包。
+- macOS（`.dmg` / `.app`）、Linux（`.deb` / `.rpm` / AppImage）与 Windows（NSIS `.exe` 安装包）安装包均由 GitHub Actions 构建。
 - 7z / rar / 分卷的浏览、解压与创建依赖本机安装 `7zz`；RAR 仅支持查看与解压，不支持创建；ZIP 原地增删仅适用于未加密压缩包。
 - 原生拖出到 Finder / 跨窗口拖放依赖 macOS `NSDraggingSession`，拖入本应用其他窗口当前按复制处理。
 - 应用菜单包含系统 Services 子菜单，但未注册本应用作为 Finder 右键服务提供者。

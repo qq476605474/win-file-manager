@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | Italiano | [Español](README.es.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
 
-Un gestore di file pensato innanzitutto per macOS, con un aspetto e un funzionamento simili a Esplora file di Windows. Il backend utilizza Rust + Tauri 2, con un livello di astrazione della piattaforma per il futuro supporto di Windows / Linux. macOS è il target principale; è incluso un workflow di build CI per Linux.
+Un gestore di file per macOS, Linux e Windows, con un aspetto e un funzionamento simili a Esplora file di Windows. Il backend utilizza Rust + Tauri 2, con un livello di astrazione della piattaforma. I pacchetti per le tre piattaforme vengono compilati in GitHub Actions.
 
 ## Funzionalità
 
@@ -76,7 +76,7 @@ Un gestore di file pensato innanzitutto per macOS, con un aspetto e un funzionam
 
 ## Limitazioni note
 
-- Pensato anzitutto per macOS. I pacchetti Linux (`.deb` / `.rpm` / AppImage) vengono compilati in GitHub Actions; non è fornito alcun pacchetto Windows.
+- I pacchetti per macOS (`.dmg` / `.app`), Linux (`.deb` / `.rpm` / AppImage) e Windows (installer NSIS `.exe`) vengono compilati in GitHub Actions.
 - Visualizzare/estrarre/creare archivi 7z, rar e suddivisi richiede `7zz`; RAR supporta solo lettura/estrazione; la modifica ZIP sul posto rifiuta gli archivi crittografati.
 - Il trascinamento nativo e il rilascio tra finestre si basano su `NSDraggingSession` di macOS; il rilascio in un'altra finestra di questa app attualmente esegue una copia.
 - Il menu dell'app include il sottomenu Servizi di sistema, ma l'app stessa non è registrata come provider di servizi nel menu contestuale di Finder.

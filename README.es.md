@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Italiano](README.it.md) | Español | [日本語](README.ja.md) | [한국어](README.ko.md)
 
-Un administrador de archivos pensado primero para macOS, diseñado para sentirse y funcionar como el Explorador de archivos de Windows. El backend usa Rust + Tauri 2 con una capa de abstracción de plataforma para un futuro soporte en Windows / Linux. macOS es el objetivo principal; se incluye un flujo de trabajo de compilación en CI para Linux.
+Un administrador de archivos para macOS, Linux y Windows, diseñado para sentirse y funcionar como el Explorador de archivos de Windows. El backend usa Rust + Tauri 2 con una capa de abstracción de plataforma. Los paquetes para las tres plataformas se compilan en GitHub Actions.
 
 ## Funciones
 
@@ -76,7 +76,7 @@ Un administrador de archivos pensado primero para macOS, diseñado para sentirse
 
 ## Limitaciones conocidas
 
-- Pensado primero para macOS. Los paquetes para Linux (`.deb` / `.rpm` / AppImage) se compilan en GitHub Actions; no se ofrece empaquetado para Windows.
+- Los paquetes para macOS (`.dmg` / `.app`), Linux (`.deb` / `.rpm` / AppImage) y Windows (instalador NSIS `.exe`) se compilan en GitHub Actions.
 - Ver/extraer/crear archivos 7z, rar y volúmenes divididos requiere `7zz`; RAR es solo de lectura/extracción; la edición de ZIP in situ rechaza los archivos cifrados.
 - El arrastre nativo hacia fuera y el soltar entre ventanas dependen de `NSDraggingSession` de macOS; actualmente, soltar en otra ventana de esta aplicación copia los archivos.
 - El menú de la aplicación incluye el submenú Servicios del sistema, pero la aplicación en sí no está registrada como proveedor de servicios del menú contextual de Finder.

@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | Français | [Deutsch](README.de.md) | [Italiano](README.it.md) | [Español](README.es.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
 
-Un gestionnaire de fichiers conçu d'abord pour macOS, dont l'apparence et le fonctionnement rappellent l'Explorateur de fichiers Windows. Le backend repose sur Rust + Tauri 2, avec une couche d'abstraction de plateforme pour une prise en charge future de Windows / Linux. macOS est la cible principale ; un workflow de build CI Linux est inclus.
+Un gestionnaire de fichiers pour macOS, Linux et Windows, dont l'apparence et le fonctionnement rappellent l'Explorateur de fichiers Windows. Le backend repose sur Rust + Tauri 2, avec une couche d'abstraction de plateforme. Les paquets pour les trois plateformes sont construits dans GitHub Actions.
 
 ## Fonctionnalités
 
@@ -76,7 +76,7 @@ Un gestionnaire de fichiers conçu d'abord pour macOS, dont l'apparence et le fo
 
 ## Limitations connues
 
-- macOS en priorité. Les paquets Linux (`.deb` / `.rpm` / AppImage) sont construits dans GitHub Actions ; aucun paquet Windows n'est fourni.
+- Les paquets macOS (`.dmg` / `.app`), Linux (`.deb` / `.rpm` / AppImage) et Windows (installateur NSIS `.exe`) sont construits dans GitHub Actions.
 - La consultation/l'extraction/la création d'archives 7z, rar et fractionnées nécessite `7zz` ; RAR est en lecture/extraction uniquement ; l'édition ZIP sur place refuse les archives chiffrées.
 - Le glisser natif et les dépôts entre fenêtres reposent sur `NSDraggingSession` de macOS ; les dépôts dans une autre fenêtre de cette application effectuent actuellement une copie.
 - Le menu de l'application inclut le sous-menu Services du système, mais l'application elle-même n'est pas enregistrée comme fournisseur de services de menu contextuel du Finder.

@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [Français](README.fr.md) | Deutsch | [Italiano](README.it.md) | [Español](README.es.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
 
-Ein macOS-orientierter Dateimanager, der sich wie der Windows-Datei-Explorer anfühlt und arbeitet. Das Backend verwendet Rust + Tauri 2 mit einer Plattform-Abstraktionsschicht für künftige Windows-/Linux-Unterstützung. macOS ist das Hauptziel; ein Linux-CI-Build-Workflow ist enthalten.
+Ein Dateimanager für macOS, Linux und Windows, der sich wie der Windows-Datei-Explorer anfühlt und arbeitet. Das Backend verwendet Rust + Tauri 2 mit einer Plattform-Abstraktionsschicht. Pakete für alle drei Plattformen werden in GitHub Actions gebaut.
 
 ## Funktionen
 
@@ -76,7 +76,7 @@ Ein macOS-orientierter Dateimanager, der sich wie der Windows-Datei-Explorer anf
 
 ## Bekannte Einschränkungen
 
-- macOS-first. Linux-Pakete (`.deb` / `.rpm` / AppImage) werden in GitHub Actions gebaut; eine Windows-Paketierung wird nicht angeboten.
+- macOS (`.dmg` / `.app`), Linux (`.deb` / `.rpm` / AppImage) und Windows (NSIS-`.exe`-Installer) werden in GitHub Actions gebaut.
 - Anzeigen/Entpacken/Erstellen von 7z-, rar- und Split-Archiven erfordert `7zz`; RAR ist nur zum Lesen/Entpacken geeignet; direktes Bearbeiten von ZIP lehnt verschlüsselte Archive ab.
 - Natives Herausziehen und Ablegen zwischen Fenstern basiert auf macOS `NSDraggingSession`; das Ablegen in einem anderen Fenster dieser App kopiert derzeit.
 - Das App-Menü enthält das System-Untermenü Dienste, die App selbst ist jedoch nicht als Anbieter von Finder-Kontextmenü-Diensten registriert.
