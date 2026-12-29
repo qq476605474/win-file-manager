@@ -31,6 +31,7 @@ pub struct AppState {
     pub folder_size_cancel: Mutex<Option<Arc<AtomicBool>>>,
     pub disk_children_cancel: Mutex<Option<Arc<AtomicBool>>>,
     pub index: Arc<IndexState>,
+    pub open_paths: Mutex<Vec<String>>,
 }
 
 impl AppState {
@@ -65,6 +66,7 @@ impl AppState {
                     .unwrap_or_else(|| PathBuf::from("."))
                     .join("win-file-manager"),
             )),
+            open_paths: Mutex::new(Vec::new()),
         }
     }
 }

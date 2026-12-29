@@ -569,6 +569,8 @@ async function invoke(cmd: string, args: any = {}): Promise<any> {
   switch (cmd) {
     case 'get_home':
       return HOME;
+    case 'take_open_paths':
+      return [];
     case 'list_dir':
       return listDir(args.path);
     case 'list_shared':

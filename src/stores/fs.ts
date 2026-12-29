@@ -1968,20 +1968,40 @@ function createFsSetup(isSecondary: boolean) {
     } catch {
       queryPath = '';
     }
-    const restoredTabs: { path: string; pinned?: boolean }[] =
+    let launchPaths: string[] = [];
+    if (windowLabel.value === 'main') {
+      try {
+        launchPaths = await api.takeOpenPaths();
+      } catch {
+        launchPaths = [];
+      }
+    }
+    const savedTabs: { path: string; pinned?: boolean }[] =
       mine && Array.isArray(mine.tabs) && mine.tabs.length > 0
         ? mine.tabs.filter((t) => t && t.path)
-        : [{ path: queryPath || home.value }];
+        : [];
+    const restoredTabs: { path: string; pinned?: boolean }[] = [...savedTabs];
+    for (const p of launchPaths) {
+      if (!restoredTabs.some((t) => t.path === p)) restoredTabs.push({ path: p });
+    }
+    if (restoredTabs.length === 0) {
+      restoredTabs.push({ path: queryPath || home.value });
+    }
     for (const rt of restoredTabs) {
       const t = makeTab(rt.path);
       if (rt.pinned) t.pinned = true;
       tabs.value.push(t);
     }
     tabs.value = [...tabs.value.filter((t) => t.pinned), ...tabs.value.filter((t) => !t.pinned)];
-    const activeIdx =
+    let activeIdx =
       mine && typeof mine.activeIndex === 'number'
         ? Math.min(Math.max(0, mine.activeIndex), tabs.value.length - 1)
         : 0;
+    if (launchPaths.length > 0) {
+      const targetPath = launchPaths[launchPaths.length - 1];
+      const idx = tabs.value.findIndex((t) => t.path === targetPath);
+      if (idx >= 0) activeIdx = idx;
+    }
     activeTabId.value = tabs.value[activeIdx]?.id || tabs.value[0]?.id || '';
     loaded.value = true;
 
@@ -2035,6 +2055,35 @@ function createFsSetup(isSecondary: boolean) {
       if (t.id !== activeTabObj?.id) loadTab(t, true);
     }
     if (activeTabObj) loadTab(activeTabObj, true);
+
+    // 其他程序或第二次启动通过命令行参数请求打开目录（单实例转发）
+    const applyOpenPaths = async (paths: string[]) => {
+      for (const p of paths) {
+        const existing = tabs.value.find((t) => t.path === p);
+        if (existing) {
+          activeTabId.value = existing.id;
+          void loadTab(existing, false);
+        } else {
+          await newTab(p);
+        }
+      }
+    };
+    await listen('fm:open-path', async () => {
+      let paths: string[] = [];
+      try {
+        paths = await api.takeOpenPaths();
+      } catch {
+        return;
+      }
+      if (paths.length) await applyOpenPaths(paths);
+    });
+    // 补处理初始化期间到达的打开请求
+    try {
+      const pending = await api.takeOpenPaths();
+      if (pending.length) await applyOpenPaths(pending);
+    } catch {
+      // ignore
+    }
   }
 
   return {

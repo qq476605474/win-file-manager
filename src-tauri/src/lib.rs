@@ -19,7 +19,7 @@ mod win;
 
 use state::AppState;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -27,6 +27,20 @@ fn show_main_window(app: &tauri::AppHandle) {
         let _ = w.unminimize();
         let _ = w.set_focus();
     }
+}
+
+/// 把外部请求打开路径加入队列，通知前端消费并显示主窗口
+fn handle_open_paths(app: &tauri::AppHandle, paths: Vec<String>) {
+    if paths.is_empty() {
+        return;
+    }
+    if let Some(state) = app.try_state::<AppState>() {
+        if let Ok(mut queue) = state.open_paths.lock() {
+            queue.extend(paths);
+        }
+    }
+    show_main_window(app);
+    let _ = app.emit("fm:open-path", ());
 }
 
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
@@ -96,7 +110,19 @@ fn configure_linux_webview_env() {
 pub fn run() {
     #[cfg(target_os = "linux")]
     configure_linux_webview_env();
+    let initial_open_paths = {
+        let cwd = std::env::current_dir().ok();
+        commands::extract_open_paths(std::env::args_os().skip(1), cwd.as_deref())
+    };
     let builder = tauri::Builder::default()
+        // 单实例插件需最先注册：再次启动时把参数转交给已运行的实例
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            let paths = commands::extract_open_paths(
+                argv.into_iter().skip(1).map(std::ffi::OsString::from),
+                Some(std::path::Path::new(&cwd)),
+            );
+            handle_open_paths(app, paths);
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
@@ -112,12 +138,21 @@ pub fn run() {
         .on_menu_event(|app, event| {
             menu::handle_menu_event(app, event.id().as_ref());
         })
-        .manage(AppState::new());
+        .manage({
+            let state = AppState::new();
+            if !initial_open_paths.is_empty() {
+                if let Ok(mut queue) = state.open_paths.lock() {
+                    queue.extend(initial_open_paths);
+                }
+            }
+            state
+        });
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
-    builder
+    let app = builder
         .invoke_handler(tauri::generate_handler![
             commands::get_home,
+            commands::take_open_paths,
             commands::client_log,
             commands::set_app_language,
             commands::list_dir,
@@ -228,6 +263,30 @@ pub fn run() {
             commands::folder_size,
             commands::folder_size_cancel,
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("error while running tauri application");
+    app.run(|app_handle, event| {
+        #[cfg(target_os = "macos")]
+        match event {
+            tauri::RunEvent::Opened { urls } => {
+                let paths: Vec<String> = urls
+                    .iter()
+                    .filter_map(|u| u.to_file_path().ok())
+                    .filter_map(|p| commands::normalize_open_path(&p))
+                    .collect();
+                handle_open_paths(app_handle, paths);
+            }
+            tauri::RunEvent::Reopen {
+                has_visible_windows,
+                ..
+            } => {
+                if !has_visible_windows {
+                    show_main_window(app_handle);
+                }
+            }
+            _ => {}
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (app_handle, event);
+    });
 }

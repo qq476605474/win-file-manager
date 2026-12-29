@@ -22,6 +22,7 @@ export const api = {
   setAppLanguage: (language: string) => invoke<void>('set_app_language', { language }),
   beginFileDrag: (paths: string[]) => invoke<void>('begin_file_drag', { paths }),
   getHome: () => invoke<string>('get_home'),
+  takeOpenPaths: () => invoke<string[]>('take_open_paths'),
   listDir: (path: string) => invoke<DirListing>('list_dir', { path }),
   getSidebar: () => invoke<SidebarData>('get_sidebar'),
   listShared: () => invoke<import('../types').Entry[]>('list_shared'),

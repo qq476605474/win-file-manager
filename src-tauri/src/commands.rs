@@ -58,6 +58,54 @@ pub fn get_home() -> String {
     normalize_display_path(&home_dir())
 }
 
+/// 把路径规范化为可打开的目录：目录原样使用，文件取其所在目录，不存在则返回 None
+pub fn normalize_open_path(path: &Path) -> Option<String> {
+    let target = if path.is_dir() {
+        Some(path.to_path_buf())
+    } else if path.is_file() {
+        path.parent().map(|p| p.to_path_buf())
+    } else {
+        None
+    }?;
+    Some(normalize_display_path(&target))
+}
+
+/// 从命令行参数中解析要打开的路径（目录直接使用；文件则打开其所在目录）。
+/// 忽略以 `-` 开头的参数（如 macOS 的 `-psn_...`）和不存在的路径。
+pub fn extract_open_paths<I>(args: I, cwd: Option<&Path>) -> Vec<String>
+where
+    I: IntoIterator<Item = std::ffi::OsString>,
+{
+    let mut out: Vec<String> = Vec::new();
+    for raw in args {
+        let text = raw.to_string_lossy();
+        let text = text.trim().trim_matches('"').trim();
+        if text.is_empty() || text.starts_with('-') {
+            continue;
+        }
+        let path = std::path::PathBuf::from(text);
+        let path = if path.is_absolute() {
+            path
+        } else if let Some(dir) = cwd {
+            dir.join(path)
+        } else {
+            path
+        };
+        if let Some(display) = normalize_open_path(&path) {
+            if !out.contains(&display) {
+                out.push(display);
+            }
+        }
+    }
+    out
+}
+
+#[tauri::command]
+pub fn take_open_paths(state: State<'_, AppState>) -> Vec<String> {
+    let mut queue = state.open_paths.lock().unwrap();
+    std::mem::take(&mut *queue)
+}
+
 #[tauri::command]
 pub fn list_dir(path: String) -> Result<DirListing, AppError> {
     crate::fs_util::list_dir(&path)
@@ -1740,4 +1788,56 @@ pub fn clipboard_write_text(text: String) -> Result<(), AppError> {
 #[tauri::command]
 pub fn clipboard_read_text() -> Result<String, AppError> {
     platform::clipboard_read_text()
+}
+
+#[cfg(test)]
+mod open_path_tests {
+    use super::*;
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "fm-open-paths-{}-{}",
+            tag,
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn extracts_existing_directory_and_file_parent() {
+        let dir = temp_dir("basic");
+        let sub = dir.join("sub");
+        fs::create_dir_all(&sub).unwrap();
+        let file = dir.join("a.txt");
+        fs::write(&file, "x").unwrap();
+        let args = vec![
+            std::ffi::OsString::from("WinFile.exe"),
+            std::ffi::OsString::from(sub.to_string_lossy().to_string()),
+            std::ffi::OsString::from("--flag"),
+            std::ffi::OsString::from(dir.join("missing").to_string_lossy().to_string()),
+            std::ffi::OsString::from(file.to_string_lossy().to_string()),
+        ];
+        let out = extract_open_paths(args.into_iter().skip(1), None);
+        assert_eq!(
+            out,
+            vec![
+                normalize_display_path(&sub),
+                normalize_display_path(&dir)
+            ]
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolves_relative_path_against_cwd() {
+        let dir = temp_dir("rel");
+        let sub = dir.join("rel-sub");
+        fs::create_dir_all(&sub).unwrap();
+        let args = vec![std::ffi::OsString::from("rel-sub")];
+        let out = extract_open_paths(args.into_iter(), Some(&dir));
+        assert_eq!(out, vec![normalize_display_path(&sub)]);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
