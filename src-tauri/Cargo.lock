@@ -1511,7 +1511,7 @@ dependencies = [
 
 [[package]]
 name = "file-manager"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-recursion",
  "base64 0.22.1",

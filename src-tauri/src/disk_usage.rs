@@ -1,4 +1,4 @@
-use crate::fs_util::{hardlink_key, normalize_display_path, AppError};
+use crate::fs_util::{friendly_io_error, hardlink_key, normalize_display_path, AppError};
 use serde::Serialize;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashSet};
@@ -113,7 +113,7 @@ pub fn scan(
     let started = Instant::now();
     let root_path = PathBuf::from(root_input);
     let md = fs::metadata(&root_path)
-        .map_err(|e| AppError::new("NOT_FOUND", format!("无法访问路径: {}", e)))?;
+        .map_err(|e| AppError::new("NOT_FOUND", format!("无法访问路径：{}", friendly_io_error(&e))))?;
     if !md.is_dir() {
         return Err(AppError::new("NOT_A_DIRECTORY", "请选择文件夹或磁盘"));
     }
@@ -341,7 +341,7 @@ fn dir_stats(
 pub fn list_children(root_input: &str, cancel: std::sync::Arc<AtomicBool>) -> Result<Vec<DiskUsageChild>, AppError> {
     let root = PathBuf::from(root_input);
     let md = fs::metadata(&root)
-        .map_err(|e| AppError::new("NOT_FOUND", format!("无法访问路径: {}", e)))?;
+        .map_err(|e| AppError::new("NOT_FOUND", format!("无法访问路径：{}", friendly_io_error(&e))))?;
     if !md.is_dir() {
         return Err(AppError::new("NOT_A_DIRECTORY", "不是文件夹"));
     }

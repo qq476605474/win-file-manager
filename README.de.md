@@ -58,6 +58,12 @@ Ein Dateimanager für macOS, Linux und Windows, der sich wie der Windows-Datei-E
 - Vorschaubereich rechts: Bild-Zoom/Rotation, Text/Code, Markdown (mit DOMPurify bereinigt), PDF, Audio/Video
 - `Leertaste` öffnet die systemeigene Quick Look
 
+### Werkzeuge & Remote-Verbindungen
+- Speicherplatzanalyse: Ordner oder Laufwerk auswählen und bei Bedarf scannen, Unterordner schrittweise aufklappen sowie große Dateien, leere Ordner und Ordnergrößen prüfen; nach dem Löschen werden die aktuellen Ergebnisse ohne erneuten Scan aktualisiert
+- Speicherbereinigung: scannt temporäre Dateien, App-Caches, Protokolle und Absturzberichte; optional werden Junk-Dateien in Desktop, Dokumente und Downloads einbezogen (standardmäßig deaktiviert); Ordner lassen sich zum gezielten Auswählen einzelner Dateien/Ordner aufklappen; Verschieben in den Papierkorb oder endgültiges Löschen; Ergebnisse werden nach der Bereinigung ohne erneuten Scan lokal aktualisiert
+- Bereinigungs-Whitelist: Ordner/Dateien manuell zum Ignorieren hinzufügen; unterstützt `~` (Benutzerordner) sowie die Platzhalter `*` (eine Ordnerebene), `**` (mehrere Ebenen) und `?` (ein einzelnes Zeichen)
+- Remote-Verbindungen: SFTP / FTP / FTPS / SMB / Rsync mit optionalem SOCKS5/HTTP-Proxy; gespeicherte Passwörter liegen im Systemschlüsselbund und werden nur geladen, wenn eine Remote-Verbindung tatsächlich verwendet wird; Verbindungen werden nur für geöffnete Remote-Tabs aufgebaut und freigegeben, sobald alle zugehörigen Tabs geschlossen sind
+
 ### Darstellung, Sprache & Tastenkürzel
 - Hell / Dunkel / Systemeinstellung folgen, benutzerdefinierte Akzentfarbe
 - UI-Schriftart und Schriftgröße (klein / normal / groß / sehr groß), Dichte (normal / kompakt)
@@ -137,6 +143,10 @@ src-tauri/src/             Rust backend
   trash.rs                 Trash journal and restore
   history.rs               undo / redo / operation history
   search.rs                recursive search
+  disk_usage.rs            Speicherplatzanalyse
+  cleaner.rs               Junk-Scan, Bereinigungsregeln und Whitelist
+  remote.rs                SFTP/FTP/FTPS/SMB/Rsync-Verbindungen und -Übertragungen
+  compare.rs               Ordner- und Textvergleich
   menu.rs                  native menu bar and localization
   commands.rs              Tauri commands
   lib.rs / state.rs        app setup, tray, global hotkey, shared state

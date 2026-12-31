@@ -294,6 +294,22 @@ function createFsSetup(isSecondary: boolean) {
     }
   }
 
+  function applyRemoteTabMeta(tab: TabState, connectionId: string, remotePath: string) {
+    const remoteStore = useRemoteStore();
+    const conn = remoteStore.byId.get(connectionId);
+    const connName = conn?.name || `远程 (${connectionId})`;
+    const crumbs: Crumb[] = [{ name: connName, path: remoteRootPath(connectionId) }];
+    const segs = remotePath.split('/').filter(Boolean);
+    let acc = '';
+    for (const seg of segs) {
+      acc += '/' + seg;
+      crumbs.push({ name: seg, path: makeRemotePath(connectionId, acc) });
+    }
+    tab.breadcrumb = crumbs;
+    const subName = segs.length ? segs[segs.length - 1] : '';
+    tab.title = subName ? `${connName} / ${subName}` : connName;
+  }
+
   async function loadTab(tab: TabState, resetSelection = false) {
     const wasRemote = isRemotePath(tab.path);
     const prevRemotePath = tab.path;
@@ -315,27 +331,13 @@ function createFsSetup(isSecondary: boolean) {
         if (!rp) throw new Error('无效的远程路径');
         const remoteStore = useRemoteStore();
         await remoteStore.ensureLoaded();
-        const conn = remoteStore.byId.get(rp.connectionId);
-        const connName = conn?.name || `远程 (${rp.connectionId})`;
         const normalized = makeRemotePath(rp.connectionId, rp.path);
         tab.path = normalized;
         if (tab.history[tab.histIndex] !== normalized) {
           tab.history[tab.histIndex] = normalized;
         }
         // 先设置面包屑与标题，再发起网络请求：即使连接失败或很慢，标签页也不会显示内部 ID
-        const crumbs: Crumb[] = [{ name: connName, path: remoteRootPath(rp.connectionId) }];
-        const segs = rp.path.split('/').filter(Boolean);
-        let acc = '';
-        for (const seg of segs) {
-          acc += '/' + seg;
-          crumbs.push({
-            name: seg,
-            path: makeRemotePath(rp.connectionId, acc),
-          });
-        }
-        tab.breadcrumb = crumbs;
-        const subName = segs.length ? segs[segs.length - 1] : '';
-        tab.title = subName ? `${connName} / ${subName}` : connName;
+        applyRemoteTabMeta(tab, rp.connectionId, rp.path);
         // 同一目录刷新时保留旧列表，避免闪烁；切换目录/连接时清空旧内容
         const sameRemoteDir = wasRemote && !resetSelection && prevRemotePath === normalized;
         if (!sameRemoteDir) {
@@ -348,12 +350,21 @@ function createFsSetup(isSecondary: boolean) {
         }
         remoteStore.markChecking(rp.connectionId);
         const remoteStarted = Date.now();
+        const stillUsingConnection = () => {
+          if (!tabs.value.includes(tab)) return false;
+          const cur = parseRemotePath(tab.path);
+          return !!cur && cur.connectionId === rp.connectionId;
+        };
         let rawEntries;
         try {
           rawEntries = await api.remoteListDir(rp.connectionId, rp.path);
-          remoteStore.markOnline(rp.connectionId, Date.now() - remoteStarted);
+          if (stillUsingConnection()) {
+            remoteStore.markOnline(rp.connectionId, Date.now() - remoteStarted);
+          }
         } catch (err) {
-          remoteStore.markOffline(rp.connectionId, extractError(err));
+          if (stillUsingConnection()) {
+            remoteStore.markOffline(rp.connectionId, extractError(err));
+          }
           throw err;
         }
         tab.entries = rawEntries.map((e) => ({
@@ -2025,6 +2036,24 @@ function createFsSetup(isSecondary: boolean) {
       () => activeTab.value?.path,
       (p) => {
         if (p && p !== TRASH_PATH && p !== SHARED_PATH && !isRemotePath(p)) api.watchDir(p).catch(() => {});
+      },
+      { immediate: true }
+    );
+
+    // 同步正在使用的远程连接：关闭相关标签页或导航离开后立即释放（断开）连接状态
+    watch(
+      () =>
+        tabs.value
+          .map((t) => {
+            if (!isRemotePath(t.path)) return '';
+            return parseRemotePath(t.path)?.connectionId || '';
+          })
+          .filter(Boolean)
+          .sort()
+          .join('\n'),
+      (key) => {
+        const ids = new Set(key ? key.split('\n') : []);
+        useRemoteStore().setActiveConnections(ids);
       },
       { immediate: true }
     );

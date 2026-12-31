@@ -1,4 +1,5 @@
 mod archive;
+mod cleaner;
 mod commands;
 mod compare;
 mod disk_usage;
@@ -262,6 +263,13 @@ pub fn run() {
             commands::index_search,
             commands::folder_size,
             commands::folder_size_cancel,
+            commands::cleaner_scan,
+            commands::cleaner_cancel,
+            commands::cleaner_clean,
+            commands::cleaner_list_children,
+            commands::cleaner_get_whitelist,
+            commands::cleaner_add_whitelist,
+            commands::cleaner_remove_whitelist,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application");

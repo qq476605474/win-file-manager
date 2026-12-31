@@ -62,6 +62,7 @@
     <RemoteConnectionEditDialog />
     <CustomShortcutsDialog />
     <DiskUsageDialog />
+    <CleanerDialog />
     <GlobalSearchDialog />
     <FolderCompareDialog />
     <TextCompareDialog />
@@ -120,6 +121,7 @@ import ChecksumDialog from './ChecksumDialog.vue';
 import RemoteConnectionsDialog from './RemoteConnectionsDialog.vue';
 import RemoteConnectionEditDialog from './RemoteConnectionEditDialog.vue';
 import DiskUsageDialog from './DiskUsageDialog.vue';
+import CleanerDialog from './CleanerDialog.vue';
 import GlobalSearchDialog from './GlobalSearchDialog.vue';
 import FolderCompareDialog from './FolderCompareDialog.vue';
 import TextCompareDialog from './TextCompareDialog.vue';

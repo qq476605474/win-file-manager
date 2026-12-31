@@ -434,6 +434,7 @@ function onSortSelect(key: string) {
 const toolsOptions = computed(() => [
   { label: '全局文件搜索…', key: 'globalsearch' },
   { label: '磁盘空间分析…', key: 'diskusage' },
+  { label: '垃圾清理…', key: 'cleaner' },
   { label: '文件夹对比…', key: 'compare' },
   { type: 'divider', key: 'td0' },
   { label: '查找重复文件…', key: 'duplicates' },
@@ -478,7 +479,8 @@ function onToolsSelect(key: string) {
   else if (key === 'diskusage') {
     const p = fs.activeTab?.path;
     ui.openDiskUsage(p && isLocalFsPath(p) && !isRootPath(p) ? p : fs.home);
-  } else if (key === 'compare') openFolderCompare();
+  } else if (key === 'cleaner') ui.openCleaner();
+  else if (key === 'compare') openFolderCompare();
   else if (key === 'duplicates') ui.openDuplicates(fs.activeTab?.path || fs.home);
   else if (key === 'batchrename') ui.openBatchRename(fs.selectedPaths);
   else if (key === 'batchattrs') ui.openBatchAttrs(fs.selectedPaths);

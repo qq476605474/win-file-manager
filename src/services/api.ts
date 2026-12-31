@@ -202,6 +202,20 @@ export const api = {
   diskUsageChildren: (path: string) =>
     invoke<import('../types').DiskUsageChild[]>('disk_usage_children', { path }),
   diskUsageChildrenCancel: () => invoke<void>('disk_usage_children_cancel'),
+  cleanerScan: (includePersonal = false, categories: string[] = []) =>
+    invoke<import('../types').CleanerReport>('cleaner_scan', {
+      includePersonal,
+      categories,
+    }),
+  cleanerCancel: () => invoke<void>('cleaner_cancel'),
+  cleanerListChildren: (path: string) =>
+    invoke<import('../types').CleanerChild[]>('cleaner_list_children', { path }),
+  cleanerClean: (paths: string[], useTrash: boolean) =>
+    invoke<import('../types').CleanerCleanResult>('cleaner_clean', { paths, useTrash }),
+  cleanerGetWhitelist: () => invoke<string[]>('cleaner_get_whitelist'),
+  cleanerAddWhitelist: (path: string) => invoke<string[]>('cleaner_add_whitelist', { path }),
+  cleanerRemoveWhitelist: (path: string) =>
+    invoke<string[]>('cleaner_remove_whitelist', { path }),
   indexStatus: () => invoke<import('../types').IndexStatus>('index_status'),
   indexRebuild: (root?: string | null, includeHidden?: boolean) =>
     invoke<void>('index_rebuild', {

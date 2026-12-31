@@ -58,6 +58,12 @@ A file manager for macOS, Linux, and Windows designed to feel and work like Wind
 - Right-side preview pane: image zoom/rotate, text/code, Markdown (sanitized with DOMPurify), PDF, audio/video
 - `Space` opens system Quick Look
 
+### Tools & remote connections
+- Disk space analysis: choose a folder or disk, scan on demand, expand subfolders step by step, and inspect large files, empty folders and folder usage; deleting updates the current results without rescanning
+- Junk cleanup: scan temporary files, app caches, logs and crash reports; optionally include junk files in Desktop, Documents and Downloads (off by default); expand folders to select individual files/folders; move to Trash or delete permanently; cleanup updates results locally without rescanning
+- Cleanup whitelist: manually add folders/files to ignore; supports `~` (home folder) and wildcards `*` (one folder level), `**` (multiple levels) and `?` (single character)
+- Remote connections: SFTP / FTP / FTPS / SMB / Rsync with optional SOCKS5/HTTP proxy; saved passwords are stored in the system keychain and only loaded when a remote connection is actually used; connections are established only for open remote tabs and released after all related tabs are closed
+
 ### Appearance, language & shortcuts
 - Light / dark / follow system, custom accent color
 - UI font and font size (small / normal / large / extra large), density (normal / compact)
@@ -137,6 +143,10 @@ src-tauri/src/             Rust backend
   trash.rs                 Trash journal and restore
   history.rs               undo / redo / operation history
   search.rs                recursive search
+  disk_usage.rs            disk space analysis
+  cleaner.rs               junk scanning, cleanup rules and whitelist
+  remote.rs                SFTP/FTP/FTPS/SMB/Rsync connections and transfers
+  compare.rs               folder and text comparison
   menu.rs                  native menu bar and localization
   commands.rs              Tauri commands
   lib.rs / state.rs        app setup, tray, global hotkey, shared state

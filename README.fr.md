@@ -58,6 +58,12 @@ Un gestionnaire de fichiers pour macOS, Linux et Windows, dont l'apparence et le
 - Volet d'aperçu à droite : zoom/rotation d'image, texte/code, Markdown (assaini avec DOMPurify), PDF, audio/vidéo
 - `Space` ouvre Quick Look du système
 
+### Outils et connexions distantes
+- Analyse de l'espace disque : choisissez un dossier ou un disque, lancez l'analyse à la demande, explorez les sous-dossiers, les fichiers volumineux, les dossiers vides et l'espace utilisé ; après suppression, les résultats sont mis à jour localement sans relancer l'analyse
+- Nettoyage des fichiers inutiles : analyse les fichiers temporaires, les caches d'applications, les journaux et les rapports de plantage ; possibilité d'inclure les fichiers inutiles du Bureau, des Documents et des Téléchargements (désactivé par défaut) ; développez les dossiers pour sélectionner des fichiers/dossiers précis ; déplacez vers la Corbeille ou supprimez définitivement ; les résultats sont mis à jour localement sans relancer l'analyse
+- Liste blanche du nettoyage : ajoutez manuellement des dossiers/fichiers à ignorer ; prend en charge `~` (dossier personnel) et les jokers `*` (un niveau de dossier), `**` (plusieurs niveaux) et `?` (un seul caractère)
+- Connexions distantes : SFTP / FTP / FTPS / SMB / Rsync avec proxy SOCKS5/HTTP facultatif ; les mots de passe enregistrés sont conservés dans le trousseau système et ne sont lus que lorsqu'une connexion distante est réellement utilisée ; une connexion n'est établie que pour les onglets distants ouverts et est libérée une fois tous les onglets associés fermés
+
 ### Apparence, langue et raccourcis
 - Clair / sombre / suivre le système, couleur d'accentuation personnalisée
 - Police et taille de police de l'interface (petite / normale / grande / très grande), densité (normale / compacte)
@@ -137,6 +143,10 @@ src-tauri/src/             Backend Rust
   trash.rs                 journal de la corbeille et restauration
   history.rs               annuler / rétablir / historique des opérations
   search.rs                recherche récursive
+  disk_usage.rs            analyse de l'espace disque
+  cleaner.rs               analyse des fichiers inutiles, règles de nettoyage et liste blanche
+  remote.rs                connexions et transferts SFTP / FTP / FTPS / SMB / Rsync
+  compare.rs               comparaison de dossiers et de textes
   menu.rs                  barre de menus native et localisation
   commands.rs              commandes Tauri
   lib.rs / state.rs        initialisation de l'app, zone de notification, raccourci global, état partagé

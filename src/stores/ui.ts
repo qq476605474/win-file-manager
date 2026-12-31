@@ -73,6 +73,7 @@ export const useUiStore = defineStore('ui', () => {
   });
   const diskUsage = ref<{ visible: boolean; root: string }>({ visible: false, root: '' });
   const globalSearchVisible = ref(false);
+  const cleanerVisible = ref(false);
   const compareDialog = ref<{ visible: boolean; left: string; right: string }>({
     visible: false,
     left: '',
@@ -241,6 +242,14 @@ export const useUiStore = defineStore('ui', () => {
     globalSearchVisible.value = false;
   }
 
+  function openCleaner() {
+    cleanerVisible.value = true;
+  }
+
+  function closeCleaner() {
+    cleanerVisible.value = false;
+  }
+
   function openCompare(left = '', right = '') {
     compareDialog.value = {
       visible: true,
@@ -343,6 +352,7 @@ export const useUiStore = defineStore('ui', () => {
     checksumDialog,
     diskUsage,
     globalSearchVisible,
+    cleanerVisible,
     compareDialog,
     textCompare,
     apps,
@@ -376,6 +386,8 @@ export const useUiStore = defineStore('ui', () => {
     closeDiskUsage,
     openGlobalSearch,
     closeGlobalSearch,
+    openCleaner,
+    closeCleaner,
     openCompare,
     closeCompare,
     openTextCompare,

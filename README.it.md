@@ -58,6 +58,12 @@ Un gestore di file per macOS, Linux e Windows, con un aspetto e un funzionamento
 - Riquadro di anteprima a destra: zoom/rotazione immagini, testo/codice, Markdown (sanificato con DOMPurify), PDF, audio/video
 - `Space` apre Quick Look di sistema
 
+### Strumenti e connessioni remote
+- Analisi dello spazio su disco: scegli una cartella o un disco, avvia la scansione su richiesta, espandi le sottocartelle e controlla file di grandi dimensioni, cartelle vuote e utilizzo delle cartelle; dopo l'eliminazione i risultati correnti vengono aggiornati senza ripetere la scansione
+- Pulizia file inutili: analizza file temporanei, cache delle app, log e report di arresto anomalo; facoltativamente include i file inutili in Desktop, Documenti e Download (disattivato per impostazione predefinita); espandi le cartelle per selezionare singoli file/cartelle; sposta nel Cestino o elimina definitivamente; i risultati vengono aggiornati localmente senza ripetere la scansione
+- Lista bianca di pulizia: aggiungi manualmente cartelle/file da ignorare; supporta `~` (cartella home) e i caratteri jolly `*` (un livello di cartella), `**` (più livelli) e `?` (un singolo carattere)
+- Connessioni remote: SFTP / FTP / FTPS / SMB / Rsync con proxy SOCKS5/HTTP opzionale; le password salvate sono archiviate nel portachiavi di sistema e vengono lette solo quando una connessione remota è realmente utilizzata; le connessioni vengono stabilite solo per le schede remote aperte e rilasciate quando tutte le schede associate sono chiuse
+
 ### Aspetto, lingua e scorciatoie
 - Chiaro / scuro / segui il sistema, colore d'accento personalizzato
 - Carattere e dimensione del carattere dell'interfaccia (piccola / normale / grande / molto grande), densità (normale / compatta)
@@ -137,6 +143,10 @@ src-tauri/src/             Backend Rust
   trash.rs                 giornale del Cestino e ripristino
   history.rs               annulla / ripeti / cronologia operazioni
   search.rs                ricerca ricorsiva
+  disk_usage.rs            analisi dello spazio su disco
+  cleaner.rs               scansione file inutili, regole di pulizia e lista bianca
+  remote.rs                connessioni e trasferimenti SFTP/FTP/FTPS/SMB/Rsync
+  compare.rs               confronto di cartelle e testi
   menu.rs                  barra dei menu nativa e localizzazione
   commands.rs              comandi Tauri
   lib.rs / state.rs        inizializzazione app, area di notifica, scorciatoia globale, stato condiviso

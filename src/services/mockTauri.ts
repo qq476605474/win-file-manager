@@ -2,6 +2,8 @@
 // 不会被打包进生产版本。
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+let mockCleanerWhitelist: string[] = [];
+
 const HOME = '/Users/demo';
 const MOCK_VOLUMES = [
   { name: 'Macintosh HD', path: '/', total: 1024 ** 4, available: 420 * 1024 ** 3, removable: false, ejectable: false },
@@ -1231,6 +1233,233 @@ async function invoke(cmd: string, args: any = {}): Promise<any> {
     }
     case 'remote_ping_connection':
       return 18;
+    case 'cleaner_scan': {
+      const now = Date.now();
+      const categories = [
+        {
+          id: 'temp',
+          name: '临时文件',
+          description: '超过 24 小时的临时文件，清理后不影响正常使用',
+          totalSize: 4194304,
+          fileCount: 12,
+          items: [
+            {
+              path: '/tmp/demo-setup.tmp',
+              name: 'demo-setup.tmp',
+              ruleId: 'temp',
+              ruleLabel: '用户临时文件',
+              size: 3145728,
+              fileCount: 1,
+              isDir: false,
+              files: [
+                {
+                  path: '/tmp/demo-setup.tmp',
+                  name: 'demo-setup.tmp',
+                  size: 3145728,
+                  modified: now - 2 * 86400000,
+                },
+              ],
+            },
+            {
+              path: '/tmp/old-logs',
+              name: 'old-logs',
+              ruleId: 'temp',
+              ruleLabel: '用户临时文件',
+              size: 1048576,
+              fileCount: 11,
+              isDir: true,
+              files: [
+                {
+                  path: '/tmp/old-logs/app.log',
+                  name: 'app.log',
+                  size: 786432,
+                  modified: now - 3 * 86400000,
+                },
+                {
+                  path: '/tmp/old-logs/old.log',
+                  name: 'old.log',
+                  size: 262144,
+                  modified: now - 5 * 86400000,
+                },
+              ],
+            },
+          ],
+        },
+        {
+          id: 'cache',
+          name: '应用缓存',
+          description: '应用与浏览器缓存，清理后会自动重建',
+          totalSize: 157286400,
+          fileCount: 320,
+          items: [
+            {
+              path: '/Users/demo/Library/Caches/com.example.app',
+              name: 'com.example.app',
+              ruleId: 'cache',
+              ruleLabel: '用户应用缓存',
+              size: 157286400,
+              fileCount: 320,
+              isDir: true,
+              files: [
+                {
+                  path: '/Users/demo/Library/Caches/com.example.app/data.bin',
+                  name: 'data.bin',
+                  size: 104857600,
+                  modified: now - 86400000,
+                },
+                {
+                  path: '/Users/demo/Library/Caches/com.example.app/index.db',
+                  name: 'index.db',
+                  size: 52428800,
+                  modified: now - 2 * 86400000,
+                },
+              ],
+            },
+          ],
+        },
+        {
+          id: 'logs',
+          name: '日志与崩溃报告',
+          description: '应用日志、崩溃转储与诊断报告',
+          totalSize: 2097152,
+          fileCount: 6,
+          items: [
+            {
+              path: '/Users/demo/Library/Logs/DiagnosticReports',
+              name: 'DiagnosticReports',
+              ruleId: 'logs',
+              ruleLabel: '用户日志与诊断报告',
+              size: 2097152,
+              fileCount: 6,
+              isDir: true,
+              files: [
+                {
+                  path: '/Users/demo/Library/Logs/DiagnosticReports/crash.ips',
+                  name: 'crash.ips',
+                  size: 2097152,
+                  modified: now - 4 * 86400000,
+                },
+              ],
+            },
+          ],
+        },
+      ];
+      const enabledCats = Array.isArray(args.categories)
+        ? (args.categories as string[])
+        : ['temp', 'cache', 'logs'];
+      const visibleCategories = categories.filter((c) => enabledCats.includes(c.id));
+      if (args.includePersonal && enabledCats.includes('personal')) {
+        visibleCategories.push({
+          id: 'personal',
+          name: '个人文档',
+          description: '桌面、文档、下载中超过 24 小时的临时/备份文件与系统残留文件',
+          totalSize: 3145728,
+          fileCount: 3,
+          items: [
+            {
+              path: '/Users/demo/Downloads/setup.exe.tmp',
+              name: 'setup.exe.tmp',
+              ruleId: 'personal',
+              ruleLabel: 'Downloads · 个人文档',
+              size: 2097152,
+              fileCount: 1,
+              isDir: false,
+              files: [
+                {
+                  path: '/Users/demo/Downloads/setup.exe.tmp',
+                  name: 'setup.exe.tmp',
+                  size: 2097152,
+                  modified: now - 2 * 86400000,
+                },
+              ],
+            },
+            {
+              path: '/Users/demo/Documents/report.docx.bak',
+              name: 'report.docx.bak',
+              ruleId: 'personal',
+              ruleLabel: 'Documents · 个人文档',
+              size: 1048576,
+              fileCount: 1,
+              isDir: false,
+              files: [
+                {
+                  path: '/Users/demo/Documents/report.docx.bak',
+                  name: 'report.docx.bak',
+                  size: 1048576,
+                  modified: now - 4 * 86400000,
+                },
+              ],
+            },
+          ],
+        });
+      }
+      return {
+        categories: visibleCategories,
+        totalSize: visibleCategories.reduce((sum, c) => sum + c.totalSize, 0),
+        totalFiles: visibleCategories.reduce((sum, c) => sum + c.fileCount, 0),
+        scanned: args.includePersonal ? 5120 : 3862,
+        cancelled: false,
+        durationMs: 1234,
+        errors: [],
+      };
+    }
+    case 'cleaner_list_children': {
+      const p = String(args.path || '');
+      if (p === '/tmp/old-logs') {
+        return [
+          { path: '/tmp/old-logs/nested', name: 'nested', isDir: true, size: 1048576, fileCount: 11, modified: Date.now() - 3 * 86400000 },
+          { path: '/tmp/old-logs/app.log', name: 'app.log', isDir: false, size: 786432, fileCount: 1, modified: Date.now() - 3 * 86400000 },
+          { path: '/tmp/old-logs/old.log', name: 'old.log', isDir: false, size: 262144, fileCount: 1, modified: Date.now() - 5 * 86400000 },
+        ];
+      }
+      if (p === '/tmp/old-logs/nested') {
+        return [
+          { path: '/tmp/old-logs/nested/a.txt', name: 'a.txt', isDir: false, size: 524288, fileCount: 1, modified: Date.now() - 4 * 86400000 },
+          { path: '/tmp/old-logs/nested/b.txt', name: 'b.txt', isDir: false, size: 524288, fileCount: 1, modified: Date.now() - 4 * 86400000 },
+        ];
+      }
+      if (p === '/Users/demo/Library/Caches/com.example.app') {
+        return [
+          { path: '/Users/demo/Library/Caches/com.example.app/Cache_Data', name: 'Cache_Data', isDir: true, size: 104857600, fileCount: 300, modified: Date.now() - 86400000 },
+          { path: '/Users/demo/Library/Caches/com.example.app/index.db', name: 'index.db', isDir: false, size: 52428800, fileCount: 1, modified: Date.now() - 2 * 86400000 },
+        ];
+      }
+      if (p === '/Users/demo/Library/Caches/com.example.app/Cache_Data') {
+        return [
+          { path: '/Users/demo/Library/Caches/com.example.app/Cache_Data/data.bin', name: 'data.bin', isDir: false, size: 104857600, fileCount: 1, modified: Date.now() - 86400000 },
+        ];
+      }
+      if (p === '/Users/demo/Library/Logs/DiagnosticReports') {
+        return [
+          { path: '/Users/demo/Library/Logs/DiagnosticReports/crash.ips', name: 'crash.ips', isDir: false, size: 2097152, fileCount: 1, modified: Date.now() - 4 * 86400000 },
+        ];
+      }
+      return [];
+    }
+    case 'cleaner_cancel':
+      return null;
+    case 'cleaner_clean': {
+      const count = Array.isArray(args.paths) ? args.paths.length : 0;
+      return {
+        freedSize: count * 1048576,
+        deletedFiles: count,
+        cleanedItems: count,
+        trashedItems: args.useTrash ? count : 0,
+        failed: [],
+      };
+    }
+    case 'cleaner_get_whitelist':
+      return [...mockCleanerWhitelist];
+    case 'cleaner_add_whitelist': {
+      const wp = String(args.path || '');
+      if (wp && !mockCleanerWhitelist.includes(wp)) mockCleanerWhitelist.push(wp);
+      return [...mockCleanerWhitelist];
+    }
+    case 'cleaner_remove_whitelist': {
+      const wp = String(args.path || '');
+      mockCleanerWhitelist = mockCleanerWhitelist.filter((x) => x !== wp);
+      return [...mockCleanerWhitelist];
+    }
     case 'disk_usage_scan':
       return mockDiskScan(String(args.root || HOME), Number(args.topLimit || 100));
     case 'disk_usage_cancel':

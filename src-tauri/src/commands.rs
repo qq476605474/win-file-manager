@@ -395,9 +395,17 @@ pub fn trash_empty(state: State<'_, AppState>) -> Result<(), AppError> {
 pub fn permanent_delete(paths: Vec<String>) -> Result<(), AppError> {
     let mut first_err: Option<AppError> = None;
     for p in paths {
-        if let Err(e) = remove_any(&resolve_input(&p)) {
+        let path = resolve_input(&p);
+        if let Err(e) = remove_any(&path) {
             if first_err.is_none() {
-                first_err = Some(e);
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| normalize_display_path(&path));
+                first_err = Some(AppError::new(
+                    e.code.clone(),
+                    format!("无法删除「{}」：{}", name, e.message),
+                ));
             }
         }
     }
@@ -1840,4 +1848,98 @@ mod open_path_tests {
         assert_eq!(out, vec![normalize_display_path(&sub)]);
         let _ = fs::remove_dir_all(&dir);
     }
+}
+
+/* ---------------- 垃圾清理 ---------------- */
+
+#[tauri::command]
+pub async fn cleaner_scan(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    include_personal: Option<bool>,
+    categories: Option<Vec<String>>,
+) -> Result<crate::cleaner::CleanerReport, AppError> {
+    let include_personal = include_personal.unwrap_or(false);
+    let categories = categories.unwrap_or_default();
+    let flag = Arc::new(AtomicBool::new(false));
+    {
+        *state.cleaner_cancel.lock().unwrap() = Some(flag.clone());
+    }
+    let data_dir = state.data_dir.clone();
+    let app_progress = app.clone();
+    let report = tauri::async_runtime::spawn_blocking(move || {
+        let mut last_emit = std::time::Instant::now();
+        let emit_app = app_progress.clone();
+        let report =
+            crate::cleaner::scan(&data_dir, include_personal, &categories, flag, move |scanned, cur| {
+            if last_emit.elapsed().as_millis() >= 180 {
+                last_emit = std::time::Instant::now();
+                let _ = emit_app.emit(
+                    "cleaner-progress",
+                    serde_json::json!({
+                        "scanned": scanned,
+                        "currentPath": cur,
+                        "done": false
+                    }),
+                );
+            }
+        });
+        let _ = app_progress.emit(
+            "cleaner-progress",
+            serde_json::json!({ "done": true }),
+        );
+        report
+    })
+    .await
+    .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?;
+    Ok(report)
+}
+
+#[tauri::command]
+pub fn cleaner_cancel(state: State<'_, AppState>) {
+    if let Some(flag) = state.cleaner_cancel.lock().unwrap().as_ref() {
+        flag.store(true, Ordering::SeqCst);
+    }
+}
+
+#[tauri::command]
+pub async fn cleaner_clean(
+    app: AppHandle,
+    paths: Vec<String>,
+    use_trash: bool,
+) -> Result<crate::cleaner::CleanerCleanResult, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let state = app.state::<AppState>();
+        let mut journal = state.journal.lock().unwrap();
+        crate::cleaner::clean(&state.data_dir, &mut journal, &paths, use_trash)
+    })
+    .await
+    .map_err(|e| AppError::new("IO_ERROR", e.to_string()))
+}
+
+#[tauri::command]
+pub async fn cleaner_list_children(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<Vec<crate::cleaner::CleanerChild>, AppError> {
+    let data_dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::cleaner::list_children(&path, &data_dir))
+        .await
+        .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?
+}
+
+#[tauri::command]
+pub fn cleaner_get_whitelist(state: State<'_, AppState>) -> Vec<String> {
+    crate::cleaner::load_whitelist(&state.data_dir)
+}
+
+#[tauri::command]
+pub fn cleaner_add_whitelist(state: State<'_, AppState>, path: String) -> Vec<String> {
+    crate::cleaner::add_whitelist(&state.data_dir, &path)
+}
+
+#[tauri::command]
+pub fn cleaner_remove_whitelist(state: State<'_, AppState>, path: String) -> Vec<String> {
+    crate::cleaner::remove_whitelist(&state.data_dir, &path)
 }

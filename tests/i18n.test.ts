@@ -50,6 +50,35 @@ describe('i18n', () => {
     expect(translateText('无法读取目录 /x: denied')).toBe('Cannot read folder /x: denied');
     expect(translateText('/x 不是文件夹')).toBe('/x is not a folder');
     expect(translateText('· 0/10 项')).toBe(' · 0/10 items');
+    // 垃圾清理与友好错误提示
+    expect(translateText('临时文件')).toBe('Temporary Files');
+    expect(translateText('移除')).toBe('Remove');
+    expect(translateText('展开')).toBe('Expand');
+    expect(translateText('已选 2')).toBe('Selected 2');
+    expect(translateText('已选 2 项 · 12 MB')).toBe('2 items selected · 12 MB');
+    expect(translateText('删除中…')).toBe('Deleting…');
+    expect(translateText('额外扫描：')).toBe('Also scan:');
+    expect(translateText('此文件夹为空')).toBe('This folder is empty');
+    expect(
+      translateText('无法访问 /x：文件或文件夹不存在（可能已被移动或删除）')
+    ).toBe('Cannot access /x: File or folder does not exist (it may have been moved or deleted)');
+    expect(translateText('无法读取目录 /x：文件夹不为空')).toBe(
+      'Cannot read folder /x: The folder is not empty'
+    );
+    expect(translateText('无法删除「a」：磁盘空间不足')).toBe(
+      'Cannot delete "a": Not enough disk space'
+    );
+    expect(translateText('无法访问路径：文件系统为只读，无法修改')).toBe(
+      'Cannot access path: The file system is read-only and cannot be modified'
+    );
+    expect(
+      translateText('部分内容无法删除（2 项受保护、在白名单中或被占用），请关闭占用程序后重试')
+    ).toBe(
+      'Some contents could not be deleted (2 protected, whitelisted, or in use); close programs using them and retry'
+    );
+    expect(translateText('包含受保护的系统路径，已跳过')).toBe(
+      'Contains protected system path; skipped'
+    );
   });
 
   it('uses localized templates and placeholders', () => {

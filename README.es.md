@@ -58,6 +58,12 @@ Un administrador de archivos para macOS, Linux y Windows, diseñado para sentirs
 - Panel de vista previa a la derecha: zoom/rotación de imágenes, texto/código, Markdown (sanitizado con DOMPurify), PDF, audio/vídeo
 - `Space` abre Quick Look del sistema
 
+### Herramientas y conexiones remotas
+- Análisis de espacio en disco: elige una carpeta o disco, escanea bajo demanda, expande subcarpetas y revisa archivos grandes, carpetas vacías y uso por carpeta; al eliminar se actualizan los resultados actuales sin volver a escanear
+- Limpieza de archivos basura: escanea archivos temporales, cachés de aplicaciones, registros e informes de fallos; opcionalmente incluye archivos basura en Escritorio, Documentos y Descargas (desactivado por defecto); expande carpetas para seleccionar archivos/carpetas concretos; mueve a la Papelera o elimina permanentemente; los resultados se actualizan localmente sin volver a escanear
+- Lista blanca de limpieza: añade manualmente carpetas/archivos que ignorar; admite `~` (carpeta de usuario) y comodines `*` (un nivel de carpeta), `**` (varios niveles) y `?` (un solo carácter)
+- Conexiones remotas: SFTP / FTP / FTPS / SMB / Rsync con proxy SOCKS5/HTTP opcional; las contraseñas guardadas se almacenan en el llavero del sistema y solo se leen cuando se usa realmente una conexión remota; las conexiones solo se establecen para pestañas remotas abiertas y se liberan cuando se cierran todas las pestañas asociadas
+
 ### Apariencia, idioma y atajos
 - Claro / oscuro / seguir al sistema, color de acento personalizado
 - Fuente y tamaño de fuente de la interfaz (pequeño / normal / grande / extra grande), densidad (normal / compacta)
@@ -137,6 +143,10 @@ src-tauri/src/             Backend de Rust
   trash.rs                 Registro de la Papelera y restauración
   history.rs               Deshacer / rehacer / historial de operaciones
   search.rs                Búsqueda recursiva
+  disk_usage.rs            análisis de espacio en disco
+  cleaner.rs               escaneo de archivos basura, reglas de limpieza y lista blanca
+  remote.rs                conexiones y transferencias SFTP/FTP/FTPS/SMB/Rsync
+  compare.rs               comparación de carpetas y textos
   menu.rs                  Barra de menús nativa y localización
   commands.rs              Comandos de Tauri
   lib.rs / state.rs        Configuración de la aplicación, bandeja, atajo global, estado compartido

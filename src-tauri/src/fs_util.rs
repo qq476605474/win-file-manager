@@ -18,16 +18,69 @@ impl AppError {
     }
 }
 
+/// 把系统 IO 错误转换为面向用户的中文提示，避免直接暴露 "os error N"
+pub fn friendly_io_error(err: &std::io::Error) -> String {
+    let permission = "没有权限访问或修改该文件/文件夹（可能被设为只读、已锁定，或正被其他程序占用；macOS 请确认已授予完全磁盘访问权限并重启应用）";
+    if let Some(code) = err.raw_os_error() {
+        #[cfg(target_os = "macos")]
+        match code {
+            1 | 13 => return permission.into(),
+            2 | 20 => return "文件或文件夹不存在（可能已被移动或删除）".into(),
+            16 => return "文件正被其他程序占用，请关闭相关程序后重试".into(),
+            28 => return "磁盘空间不足".into(),
+            30 => return "文件系统为只读，无法修改".into(),
+            66 => return "文件夹不为空".into(),
+            _ => {}
+        }
+        #[cfg(target_os = "linux")]
+        match code {
+            1 | 13 => return permission.into(),
+            2 | 20 => return "文件或文件夹不存在（可能已被移动或删除）".into(),
+            16 => return "文件正被其他程序占用，请关闭相关程序后重试".into(),
+            28 => return "磁盘空间不足".into(),
+            30 => return "文件系统为只读，无法修改".into(),
+            39 => return "文件夹不为空".into(),
+            _ => {}
+        }
+        #[cfg(target_os = "windows")]
+        match code {
+            2 | 3 => return "文件或文件夹不存在（可能已被移动或删除）".into(),
+            5 => return permission.into(),
+            32 | 33 => return "文件正被其他程序占用，请关闭相关程序后重试".into(),
+            19 => return "磁盘或文件为只读，无法修改".into(),
+            39 | 112 => return "磁盘空间不足".into(),
+            145 => return "文件夹不为空".into(),
+            _ => {}
+        }
+    }
+    use std::io::ErrorKind::*;
+    match err.kind() {
+        NotFound => "文件或文件夹不存在（可能已被移动或删除）".into(),
+        PermissionDenied => permission.into(),
+        AlreadyExists => "目标已存在".into(),
+        InvalidInput => "名称或路径无效".into(),
+        _ => {
+            let raw = err.to_string();
+            let cleaned = raw
+                .split(" (os error")
+                .next()
+                .unwrap_or(&raw)
+                .trim()
+                .trim_end_matches(':')
+                .trim();
+            if cleaned.is_empty() || cleaned.eq_ignore_ascii_case("unknown error") {
+                "操作失败，请稍后重试".into()
+            } else {
+                format!("操作失败：{}", cleaned)
+            }
+        }
+    }
+}
+
 impl From<std::io::Error> for AppError {
     fn from(err: std::io::Error) -> Self {
-        let code = match err.kind() {
-            std::io::ErrorKind::PermissionDenied => "PERMISSION_DENIED",
-            std::io::ErrorKind::NotFound => "NOT_FOUND",
-            std::io::ErrorKind::AlreadyExists => "ALREADY_EXISTS",
-            std::io::ErrorKind::InvalidInput => "INVALID_NAME",
-            _ => "IO_ERROR",
-        };
-        Self::new(code, err.to_string())
+        let code = io_err_code(&err);
+        Self::new(code, friendly_io_error(&err))
     }
 }
 
@@ -253,7 +306,7 @@ pub fn read_entries(dir: &Path) -> Result<Vec<Entry>, AppError> {
     let rd = fs::read_dir(dir).map_err(|e| {
         AppError::new(
             io_err_code(&e),
-            format!("无法读取目录 {}: {}", dir.display(), e),
+            format!("无法读取目录 {}：{}", dir.display(), friendly_io_error(&e)),
         )
     })?;
     let mut out = Vec::new();
@@ -356,7 +409,7 @@ pub fn list_dir(raw_path: &str) -> Result<DirListing, AppError> {
     let md = fs::metadata(&path).map_err(|e| {
         AppError::new(
             io_err_code(&e),
-            format!("无法访问 {}: {}", path.display(), e),
+            format!("无法访问 {}：{}", path.display(), friendly_io_error(&e)),
         )
     })?;
     if !md.is_dir() {
@@ -463,12 +516,92 @@ pub fn dir_size(path: &Path) -> u64 {
     total
 }
 
+/// 清理路径上的只读/锁定属性，便于重试删除
+fn prepare_removable(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut stack = vec![path.to_path_buf()];
+        while let Some(p) = stack.pop() {
+            let Ok(md) = fs::symlink_metadata(&p) else {
+                continue;
+            };
+            if md.file_type().is_symlink() {
+                continue;
+            }
+            if md.is_dir() {
+                let mut perms = md.permissions();
+                let mode = perms.mode();
+                perms.set_mode(mode | 0o700);
+                let _ = fs::set_permissions(&p, perms);
+                if let Ok(rd) = fs::read_dir(&p) {
+                    for ent in rd.flatten() {
+                        stack.push(ent.path());
+                    }
+                }
+            } else if md.is_file() {
+                let mut perms = md.permissions();
+                let mode = perms.mode();
+                perms.set_mode(mode | 0o600);
+                let _ = fs::set_permissions(&p, perms);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = std::process::Command::new("/usr/bin/chflags")
+                .args(["-R", "nouchg"])
+                .arg(path)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let mut stack = vec![path.to_path_buf()];
+        while let Some(p) = stack.pop() {
+            let Ok(md) = fs::symlink_metadata(&p) else {
+                continue;
+            };
+            if md.file_type().is_symlink() {
+                continue;
+            }
+            if md.is_dir() {
+                if let Ok(rd) = fs::read_dir(&p) {
+                    for ent in rd.flatten() {
+                        stack.push(ent.path());
+                    }
+                }
+            }
+            if md.permissions().readonly() {
+                let mut perms = md.permissions();
+                perms.set_readonly(false);
+                let _ = fs::set_permissions(&p, perms);
+            }
+        }
+    }
+}
+
 pub fn remove_any(path: &Path) -> Result<(), AppError> {
-    let md = fs::symlink_metadata(path).map_err(AppError::from)?;
-    if md.is_dir() && !md.file_type().is_symlink() {
-        fs::remove_dir_all(path).map_err(AppError::from)
-    } else {
-        fs::remove_file(path).map_err(AppError::from)
+    fn once(path: &Path) -> std::io::Result<()> {
+        let md = fs::symlink_metadata(path)?;
+        if md.is_dir() && !md.file_type().is_symlink() {
+            fs::remove_dir_all(path)
+        } else {
+            fs::remove_file(path)
+        }
+    }
+    match once(path) {
+        Ok(()) => Ok(()),
+        Err(first) => {
+            if first.kind() == std::io::ErrorKind::PermissionDenied {
+                prepare_removable(path);
+                if once(path).is_ok() {
+                    return Ok(());
+                }
+            }
+            Err(AppError::from(first))
+        }
     }
 }
 
@@ -648,5 +781,43 @@ mod home_tests {
         let h = home_dir();
         println!("HOME={:?} env={:?}", h, std::env::var("HOME"));
         assert_ne!(h, PathBuf::from("/"));
+    }
+}
+
+#[cfg(test)]
+mod error_and_delete_tests {
+    use super::*;
+
+    #[test]
+    fn friendly_io_error_hides_os_error_details() {
+        let e = std::io::Error::from(std::io::ErrorKind::NotFound);
+        let msg = friendly_io_error(&e);
+        assert!(msg.contains("不存在"), "msg={msg}");
+        assert!(!msg.contains("os error"), "msg={msg}");
+        let e = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        let msg = friendly_io_error(&e);
+        assert!(msg.contains("权限"), "msg={msg}");
+        assert!(!msg.contains("os error"), "msg={msg}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remove_any_retries_readonly_directories() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("fm-remove-retry-{}", now_millis()));
+        let sub = root.join("locked");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(sub.join("a.txt"), "x").unwrap();
+        let mut perms = fs::metadata(&sub).unwrap().permissions();
+        perms.set_mode(0o500);
+        fs::set_permissions(&sub, perms).unwrap();
+        let res = remove_any(&root);
+        let exists = root.exists();
+        if exists {
+            let _ = fs::set_permissions(&sub, fs::Permissions::from_mode(0o700));
+            let _ = fs::remove_dir_all(&root);
+        }
+        assert!(res.is_ok(), "remove_any failed: {:?}", res.err());
+        assert!(!exists);
     }
 }

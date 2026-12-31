@@ -22,6 +22,8 @@ const IDLE_STATUS: RemoteConnectionStatus = {
 export const useRemoteStore = defineStore('remote', () => {
   const connections = ref<RemoteConnection[]>([]);
   const statusMap = reactive<Record<string, RemoteConnectionStatus>>({});
+  // 当前有已加载远程标签页正在使用的连接；关闭全部相关标签页后即视为断开
+  const activeIds = reactive(new Set<string>());
   let keepaliveTimer: ReturnType<typeof setInterval> | undefined;
   const loaded = ref(false);
   const dialogVisible = ref(false);
@@ -62,21 +64,41 @@ export const useRemoteStore = defineStore('remote', () => {
   }
 
   async function ping(id: string): Promise<boolean> {
+    if (!activeIds.has(id)) return false;
     try {
       const ms = await api.remotePingConnection(id);
+      if (!activeIds.has(id)) return false;
       markOnline(id, ms);
       return true;
     } catch (e) {
+      if (!activeIds.has(id)) return false;
       markOffline(id, extractError(e));
       return false;
     }
+  }
+
+  /** 同步当前正在使用的连接；不再被任何已打开标签页使用的连接立即清除状态并停止保活 */
+  function setActiveConnections(ids: Set<string>) {
+    for (const id of Array.from(activeIds)) {
+      if (!ids.has(id)) activeIds.delete(id);
+    }
+    for (const id of ids) activeIds.add(id);
+    for (const id of Object.keys(statusMap)) {
+      if (!ids.has(id)) delete statusMap[id];
+    }
+  }
+
+  function isActive(id: string): boolean {
+    return activeIds.has(id);
   }
 
   function startKeepalive() {
     if (keepaliveTimer) return;
     keepaliveTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      const targets = connections.value.filter((c) => statusMap[c.id]?.status === 'online');
+      const targets = connections.value.filter(
+        (c) => activeIds.has(c.id) && statusMap[c.id]?.status === 'online'
+      );
       for (const c of targets) {
         void ping(c.id);
       }
@@ -180,6 +202,8 @@ export const useRemoteStore = defineStore('remote', () => {
     markOnline,
     markOffline,
     ping,
+    setActiveConnections,
+    isActive,
     startKeepalive,
     stopKeepalive,
     load,

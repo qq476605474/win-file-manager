@@ -40,6 +40,10 @@ pub struct RemoteConnection {
     pub proxy_username: String,
     #[serde(default, skip_serializing)]
     pub proxy_password: String,
+    #[serde(default)]
+    pub has_password: bool,
+    #[serde(default)]
+    pub has_proxy_password: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -119,7 +123,7 @@ impl RemoteConnection {
             host: self.host.clone(),
             port: self.port,
             username: self.username.clone(),
-            has_password: !self.password.is_empty(),
+            has_password: self.has_password || !self.password.is_empty(),
             share: self.share.clone(),
             root: self.root.clone(),
             timeout_seconds: self.timeout_secs(),
@@ -131,7 +135,7 @@ impl RemoteConnection {
             proxy_host: self.proxy_host.clone(),
             proxy_port: self.proxy_port,
             proxy_username: self.proxy_username.clone(),
-            has_proxy_password: !self.proxy_password.is_empty(),
+            has_proxy_password: self.has_proxy_password || !self.proxy_password.is_empty(),
         }
     }
 
@@ -331,32 +335,48 @@ fn secret_delete(data_dir: &Path, id: &str, field: &str) {
     }
 }
 
-fn load_internal(data_dir: &Path) -> Vec<RemoteConnection> {
+fn load_meta(data_dir: &Path) -> Vec<RemoteConnection> {
     let path = connections_path(data_dir);
     let Ok(text) = fs::read_to_string(&path) else {
         return Vec::new();
     };
-    let mut list = serde_json::from_str::<Vec<RemoteConnection>>(&text).unwrap_or_default();
+    let mut list: Vec<RemoteConnection> = serde_json::from_str::<Vec<RemoteConnection>>(&text).unwrap_or_default();
     let mut migrated = false;
     for conn in list.iter_mut() {
+        // 旧版本明文密码迁移到系统钥匙串；正常启动不读取钥匙串，避免未使用的连接弹出密码/授权框
         if !conn.password.is_empty() {
             let _ = secret_set(data_dir, &conn.id, "password", &conn.password);
+            conn.has_password = true;
             migrated = true;
-        } else {
-            conn.password = secret_get(data_dir, &conn.id, "password");
         }
         if !conn.proxy_password.is_empty() {
             let _ = secret_set(data_dir, &conn.id, "proxyPassword", &conn.proxy_password);
+            conn.has_proxy_password = true;
             migrated = true;
-        } else {
-            conn.proxy_password = secret_get(data_dir, &conn.id, "proxyPassword");
         }
     }
-    // 旧版本明文密码已迁移到系统钥匙串，重写配置文件去掉明文
     if migrated {
         let _ = save_internal(data_dir, &list);
     }
     list
+}
+
+/// 仅在真正使用某个远程连接时，才读取该连接的钥匙串密码
+fn hydrate_connection(data_dir: &Path, mut conn: RemoteConnection) -> RemoteConnection {
+    if conn.password.is_empty() {
+        conn.password = secret_get(data_dir, &conn.id, "password");
+    }
+    if conn.proxy_password.is_empty() {
+        conn.proxy_password = secret_get(data_dir, &conn.id, "proxyPassword");
+    }
+    conn
+}
+
+fn load_connection(data_dir: &Path, id: &str) -> Option<RemoteConnection> {
+    load_meta(data_dir)
+        .into_iter()
+        .find(|c| c.id == id)
+        .map(|c| hydrate_connection(data_dir, c))
 }
 
 fn save_internal(data_dir: &Path, list: &[RemoteConnection]) -> Result<(), AppError> {
@@ -373,7 +393,8 @@ fn save_internal(data_dir: &Path, list: &[RemoteConnection]) -> Result<(), AppEr
 }
 
 pub fn list_connections(data_dir: &Path) -> Vec<RemoteConnectionPublic> {
-    load_internal(data_dir).iter().map(|c| c.public()).collect()
+    // 只返回配置元数据，不读取任何连接密码（不会触发钥匙串/密码提示）
+    load_meta(data_dir).iter().map(|c| c.public()).collect()
 }
 
 pub fn save_connection(
@@ -394,7 +415,7 @@ pub fn save_connection(
     if (protocol == "smb" || protocol == "rsync") && input.share.trim().is_empty() {
         return Err(err("INVALID_ARGS", "SMB / Rsync 连接需要填写共享或模块名称"));
     }
-    let mut list = load_internal(data_dir);
+    let mut list = load_meta(data_dir);
     let existing_idx = input
         .id
         .as_ref()
@@ -405,13 +426,31 @@ pub fn save_connection(
         .filter(|s| !s.is_empty())
         .or_else(|| existing_idx.map(|i| list[i].id.clone()))
         .unwrap_or_else(|| format!("rc-{}", crate::fs_util::now_millis()));
-    let old_password = existing_idx.map(|i| list[i].password.clone()).unwrap_or_default();
+    let old_password = existing_idx
+        .map(|i| {
+            let id = &list[i].id;
+            let meta_pw = list[i].password.clone();
+            if !meta_pw.is_empty() {
+                meta_pw
+            } else {
+                secret_get(data_dir, id, "password")
+            }
+        })
+        .unwrap_or_default();
     let password = match input.password {
         Some(p) if !p.is_empty() => p,
         _ => old_password,
     };
     let old_proxy_password = existing_idx
-        .map(|i| list[i].proxy_password.clone())
+        .map(|i| {
+            let id = &list[i].id;
+            let meta_pw = list[i].proxy_password.clone();
+            if !meta_pw.is_empty() {
+                meta_pw
+            } else {
+                secret_get(data_dir, id, "proxyPassword")
+            }
+        })
         .unwrap_or_default();
     let proxy_type = input
         .proxy_type
@@ -435,6 +474,8 @@ pub fn save_connection(
         .timeout_seconds
         .unwrap_or(15)
         .clamp(1, 600);
+    let has_password = !password.is_empty();
+    let has_proxy_password = !proxy_password.is_empty();
     let conn = RemoteConnection {
         id: id.clone(),
         name,
@@ -450,6 +491,8 @@ pub fn save_connection(
         proxy_host,
         proxy_port,
         proxy_username: input.proxy_username.unwrap_or_default().trim().to_string(),
+        has_password,
+        has_proxy_password,
         proxy_password,
     };
     secret_set(data_dir, &conn.id, "password", &conn.password)?;
@@ -464,7 +507,7 @@ pub fn save_connection(
 }
 
 pub fn delete_connection(data_dir: &Path, id: &str) -> Result<(), AppError> {
-    let mut list = load_internal(data_dir);
+    let mut list = load_meta(data_dir);
     list.retain(|c| c.id != id);
     secret_delete(data_dir, id, "password");
     secret_delete(data_dir, id, "proxyPassword");
@@ -475,10 +518,11 @@ pub fn duplicate_connection(
     data_dir: &Path,
     id: &str,
 ) -> Result<RemoteConnectionPublic, AppError> {
-    let mut list = load_internal(data_dir);
+    let mut list = load_meta(data_dir);
     let Some(src) = list.iter().find(|c| c.id == id).cloned() else {
         return Err(err("NOT_FOUND", "远程连接不存在"));
     };
+    let src = hydrate_connection(data_dir, src);
     let base_name = src.name.clone();
     let mut name = format!("{} 副本", base_name);
     let mut n = 2;
@@ -498,10 +542,7 @@ pub fn duplicate_connection(
 }
 
 fn get_conn(data_dir: &Path, id: &str) -> Result<RemoteConnection, AppError> {
-    load_internal(data_dir)
-        .into_iter()
-        .find(|c| c.id == id)
-        .ok_or_else(|| err("NOT_FOUND", "远程连接不存在"))
+    load_connection(data_dir, id).ok_or_else(|| err("NOT_FOUND", "远程连接不存在"))
 }
 
 /* ---------------- 超时与代理（SOCKS5 / HTTP CONNECT） ---------------- */
@@ -3102,14 +3143,20 @@ mod tests {
         let text = fs::read_to_string(connections_path(&data_dir)).unwrap();
         assert!(!text.contains("super-secret-password"));
         assert!(!text.contains("super-secret-proxy"));
-        let loaded = load_internal(&data_dir);
-        assert_eq!(loaded.len(), 1);
-        assert_eq!(loaded[0].password, "super-secret-password");
-        assert_eq!(loaded[0].proxy_password, "super-secret-proxy");
+        // 列表只读元数据，不读取钥匙串密码
+        let meta = load_meta(&data_dir);
+        assert_eq!(meta.len(), 1);
+        assert!(meta[0].password.is_empty());
+        let list = list_connections(&data_dir);
+        assert!(list[0].has_password);
+        assert!(list[0].has_proxy_password);
+        let loaded = get_conn(&data_dir, &saved.id).unwrap();
+        assert_eq!(loaded.password, "super-secret-password");
+        assert_eq!(loaded.proxy_password, "super-secret-proxy");
         let dup = duplicate_connection(&data_dir, &saved.id).unwrap();
-        let loaded2 = load_internal(&data_dir);
-        let copy = loaded2.iter().find(|c| c.id == dup.id).unwrap();
+        let copy = get_conn(&data_dir, &dup.id).unwrap();
         assert_eq!(copy.password, "super-secret-password");
+        assert_eq!(copy.proxy_password, "super-secret-proxy");
         delete_connection(&data_dir, &saved.id).unwrap();
         delete_connection(&data_dir, &dup.id).unwrap();
         let _ = fs::remove_dir_all(&data_dir);

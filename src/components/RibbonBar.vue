@@ -111,6 +111,10 @@
           <n-icon :size="20" :component="iconComponent('volume')" />
           <span>磁盘分析</span>
         </button>
+        <button class="ribbon-btn" @click="ui.openCleaner()">
+          <n-icon :size="20" :component="iconComponent('trash')" />
+          <span>垃圾清理</span>
+        </button>
         <button class="ribbon-btn" title="文件夹对比" @click="openFolderCompare">
           <n-icon :size="20" :component="iconComponent('compare')" />
           <span>文件夹对比</span>

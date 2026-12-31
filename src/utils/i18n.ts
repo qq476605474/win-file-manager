@@ -1418,7 +1418,132 @@ Object.assign(EN, {
   "在文件资源管理器中显示": "Show in File Explorer",
   "备注保存在文件元数据中（仅本应用可见）": "Comment is stored in the file's metadata (visible in this app only)",
 });
+Object.assign(EN, {
+  "垃圾清理": "Junk Cleanup",
+  "垃圾清理…": "Junk cleanup…",
+  "扫描并清理应用缓存、临时文件、日志与崩溃报告；不会触碰个人文档和系统关键目录。": "Scan and clean app caches, temporary files, logs and crash reports. Personal documents and critical system folders are never touched.",
+  "扫描并清理应用缓存、临时文件、日志与崩溃报告；系统关键目录不会被触碰。勾选“包含个人文档”后会同时扫描桌面、文档、下载中的垃圾文件。": "Scan and clean app caches, temporary files, logs and crash reports. Critical system folders are never touched. Enable \"Include personal files\" to also scan Desktop, Documents and Downloads for junk files.",
+  "包含个人文档": "Include personal files",
+  "个人文档": "Personal Files",
+  "桌面、文档、下载中超过 24 小时的临时/备份文件与系统残留文件": "Temporary/backup files and system leftovers older than 24 hours in Desktop, Documents and Downloads",
+  "最近修改的文件，已跳过": "Recently modified file, skipped",
+  "包含最近修改的文件，已跳过": "Contains recently modified files, skipped",
+  "取消扫描": "Cancel scan",
+  "重新扫描": "Rescan",
+  "开始扫描": "Start Scan",
+  "扫描类别：": "Categories:",
+  "请至少选择一个扫描类别": "Select at least one scan category",
+  "尚未扫描，选择扫描类别后点击“开始扫描”查找可清理的垃圾文件": "Not scanned yet. Choose categories and click \"Start Scan\" to find cleanable junk files.",
+  "白名单": "Whitelist",
+  "以下路径不会被扫描或清理": "These paths are never scanned or cleaned",
+  "暂无忽略的路径。可在清理项右侧点击“忽略”加入白名单。": "No ignored paths. Click \"Ignore\" next to an item to add it to the whitelist.",
+  "尚未扫描，点击“开始扫描”查找可清理的垃圾文件": "Not scanned yet. Click \"Start Scan\" to find cleanable junk files.",
+  "尚未扫描，点击“开始扫描”分析所选位置": "Not scanned yet. Click \"Start Scan\" to analyze the selected location.",
+  "扫描选项已更改，点击“重新扫描”更新结果。": "Scan options changed. Click \"Rescan\" to refresh results.",
+  "白名单（以下路径不会被扫描或清理）": "Whitelist (these paths are never scanned or cleaned)",
+  "暂无忽略的路径": "No ignored paths",
+  "可清理大小": "Cleanable size",
+  "文件数": "Files",
+  "分类": "Categories",
+  "耗时": "Elapsed",
+  "没有发现可清理的垃圾文件": "No junk files found",
+  "移入回收站（可还原，暂不释放磁盘空间）": "Move to Trash (restorable; frees no disk space yet)",
+  "清理所选": "Clean Selected",
+  "忽略": "Ignore",
+  "已加入白名单": "Added to whitelist",
+  "已从白名单移除，重新扫描后生效": "Removed from whitelist; rescan to apply",
+  "没有发现可预览的文件": "No previewable files",
+  "临时文件": "Temporary Files",
+  "超过 24 小时的临时文件，清理后不影响正常使用": "Temporary files older than 24 hours; safe to remove",
+  "应用缓存": "App Caches",
+  "应用与浏览器缓存，清理后会自动重建": "App and browser caches; rebuilt automatically when needed",
+  "日志与崩溃报告": "Logs & Crash Reports",
+  "应用日志、崩溃转储与诊断报告": "App logs, crash dumps and diagnostic reports",
+  "用户临时文件": "User temp files",
+  "本地临时文件": "Local temp files",
+  "Direct3D 着色器缓存": "Direct3D shader cache",
+  "Windows INetCache": "Windows INetCache",
+  "NVIDIA DXCache": "NVIDIA DXCache",
+  "崩溃转储": "Crash dumps",
+  "Windows 错误报告存档": "Windows Error Reporting archive",
+  "Windows 错误报告队列": "Windows Error Reporting queue",
+  "Chrome 缓存": "Chrome cache",
+  "Chrome 代码缓存": "Chrome code cache",
+  "Edge 缓存": "Edge cache",
+  "Edge 代码缓存": "Edge code cache",
+  "Firefox 缓存": "Firefox cache",
+  "用户应用缓存": "User app caches",
+  "用户日志与诊断报告": "User logs & diagnostic reports",
+  "崩溃报告": "Crash reports",
+  "X 会话错误日志": "X session error log",
+  "X 会话错误日志（旧）": "X session error log (old)",
+  "路径不存在": "Path does not exist",
+  "不在允许清理的范围内": "Not in an allowed cleanup location",
+  "跳过符号链接": "Skipped symbolic link",
+  "无法移入回收站（可能仍被占用）": "Cannot move to Trash (may be in use)",
+  "确定永久删除选中的 ": "Permanently delete the selected ",
+  "清理垃圾文件": "Clean Junk Files",
+  "移入回收站": "Move to Trash",
+  "永久清理": "Delete Permanently",
+  "已选 ": "Selected ",
+  "以下路径或通配符匹配的路径不会被扫描或清理": "These paths or wildcard patterns are never scanned or cleaned",
+  "输入要忽略的文件/文件夹路径，支持通配符 * 和 ?": "Enter a file/folder path to ignore; * and ? wildcards are supported",
+  "支持 ~ 与通配符 * / ?，例如 ~/Downloads/*.tmp": "Supports ~ and wildcards * / ?, e.g. ~/Downloads/*.tmp",
+  "暂无忽略的路径。可在清理项右侧点击“忽略”或在上方手动添加。": "No ignored paths. Click \"Ignore\" on an item or add one above.",
+  "添加": "Add",
+  "正在读取…": "Loading…",
+  "清理中…": "Cleaning…",
+  "移入中…": "Moving…",
+  "删除中…": "Deleting…",
+  "已添加到白名单": "Added to whitelist",
+  "额外扫描：": "Also scan:",
+  "输入文件/文件夹路径，支持 *、**、? 通配符与 ~ 主目录": "Enter a file/folder path; supports * / ** / ? wildcards and ~ home",
+  "~ 表示用户主目录；* 匹配同一层任意字符，** 匹配任意多级目录，? 匹配单个字符。例如 ~/Downloads/*.tmp": "~ is your home folder; * matches any characters in one folder level, ** matches any number of folder levels, ? matches one character. E.g. ~/Downloads/*.tmp",
+});
+Object.assign(EN, {
+  "移除": "Remove",
+  "展开": "Expand",
+  "此文件夹为空": "This folder is empty",
+  "选择要忽略的文件夹": "Choose a folder to ignore",
+  "包含受保护的系统路径，已跳过": "Contains protected system path; skipped",
+  "包含白名单中的路径，已跳过": "Contains whitelisted path; skipped",
+  "不是可删除的文件或文件夹": "Not a deletable file or folder",
+  "没有权限访问或修改该文件/文件夹（可能被设为只读、已锁定，或正被其他程序占用；macOS 请确认已授予完全磁盘访问权限并重启应用）": "No permission to access or modify this file/folder (it may be read-only, locked, or in use by another program; on macOS, make sure Full Disk Access is granted and restart the app)",
+  "文件或文件夹不存在（可能已被移动或删除）": "File or folder does not exist (it may have been moved or deleted)",
+  "文件正被其他程序占用，请关闭相关程序后重试": "The file is in use by another program; close it and retry",
+  "磁盘空间不足": "Not enough disk space",
+  "文件系统为只读，无法修改": "The file system is read-only and cannot be modified",
+  "磁盘或文件为只读，无法修改": "The disk or file is read-only and cannot be modified",
+  "文件夹不为空": "The folder is not empty",
+  "目标已存在": "Target already exists",
+  "名称或路径无效": "The name or path is invalid",
+  "操作失败，请稍后重试": "Operation failed; please try again later",
+});
+Object.assign(EN, {
+  "扫描桌面、文档、下载中超过 24 小时的临时/备份文件与系统残留文件": "Scan Desktop, Documents and Downloads for temporary/backup files and system leftovers older than 24 hours",
+});
 const PATTERNS: [RegExp, string][] = [
+  [/^(.+) · (\d+) 个文件$/, "$1 · $2 files"],
+  [/^已选 (\d+)$/, "Selected $1"],
+  [/^无法访问路径：(.+)$/, "Cannot access path: $1"],
+  [/^无法读取目录 (.+)：(.+)$/, "Cannot read folder $1: $2"],
+  [/^无法访问 (.+)：(.+)$/, "Cannot access $1: $2"],
+  [/^无法删除「(.+)」：(.+)$/, 'Cannot delete "$1": $2'],
+  [/^操作失败：(.+)$/, "Operation failed: $1"],
+  [/^部分内容无法删除（(\d+) 项受保护、在白名单中或被占用），请关闭占用程序后重试$/, "Some contents could not be deleted ($1 protected, whitelisted, or in use); close programs using them and retry"],
+  [/^正在扫描… 已扫描 (.+) 项$/, "Scanning… $1 items scanned"],
+  [/^(.+) · 个人文档$/, "$1 · Personal files"],
+  [/^白名单（(\d+)）$/, "Whitelist ($1)"],
+  [/^已选 (\d+) 项 · (.+)$/, "$1 items selected · $2"],
+  [/^已清理 (\d+) 个文件，释放 (.+?)；(\d+) 项失败（可能正在使用）$/, "Cleaned $1 files, freed $2; $3 items failed (may be in use)"],
+  [/^已清理 (\d+) 个文件，释放 (.+)$/, "Cleaned $1 files, freed $2"],
+  [/^已移入回收站 (\d+) 项，(\d+) 项失败（可能正在使用）$/, "Moved $1 items to Trash; $2 items failed (may be in use)"],
+  [/^已移入回收站 (\d+) 项$/, "Moved $1 items to Trash"],
+  [/^没有项目移入回收站，(\d+) 项失败（可能正在使用）$/, "No items moved to Trash; $1 items failed (may be in use)"],
+  [/^没有文件被清理，(\d+) 项失败（可能正在使用）$/, "No files were cleaned; $1 items failed (may be in use)"],
+  [/^仅显示最大的 (\d+) 个文件，共 (\d+) 个文件$/, "Showing the largest $1 of $2 files"],
+  [/^确定将选中的 (\d+) 项（(.+?)）移入应用回收站吗？可在回收站中还原。$/, "Move $1 selected items ($2) to Trash? You can restore them from Trash."],
+  [/^确定永久删除选中的 (\d+) 项吗？预计释放 (.+?)，删除后无法恢复。$/, "Permanently delete $1 selected items? This frees about $2 and cannot be undone."],
   [/^读取远程目录失败: (.+)$/, "Failed to read remote folder: $1"],
   [/^创建远程文件夹失败: (.+)$/, "Failed to create remote folder: $1"],
   [/^远程重命名失败: (.+)$/, "Failed to rename remote item: $1"],
@@ -1702,6 +1827,30 @@ const textRecords = new WeakMap<Text, TextRecord>();
 const attrRecords = new WeakMap<Element, Map<string, AttrRecord>>();
 const ATTRS = ['placeholder', 'title', 'aria-label'];
 
+const EMBEDDED_MESSAGE_KEYS: string[] = [
+  "没有权限访问或修改该文件/文件夹（可能被设为只读、已锁定，或正被其他程序占用；macOS 请确认已授予完全磁盘访问权限并重启应用）",
+  "文件或文件夹不存在（可能已被移动或删除）",
+  "文件正被其他程序占用，请关闭相关程序后重试",
+  "文件系统为只读，无法修改",
+  "磁盘或文件为只读，无法修改",
+  "磁盘空间不足",
+  "文件夹不为空",
+  "目标已存在",
+  "名称或路径无效",
+  "操作失败，请稍后重试",
+];
+
+function translateEmbeddedMessages(text: string): string {
+  let result = text;
+  const bundle = BUNDLES[currentLocale];
+  for (const key of EMBEDDED_MESSAGE_KEYS) {
+    if (!result.includes(key)) continue;
+    const translated = bundle?.dict[key] ?? EN[key] ?? key;
+    result = result.split(key).join(translated);
+  }
+  return result;
+}
+
 export function translateText(raw: string): string {
   if (currentLocale === 'zh-CN' || !raw || !CJK_RE.test(raw)) return raw;
   const lead = raw.match(/^\s*/)?.[0] ?? '';
@@ -1738,7 +1887,7 @@ export function translateText(raw: string): string {
     }
   }
   if (!out) return raw;
-  return lead + markerPrefix + out + markerSuffix + trail;
+  return lead + markerPrefix + translateEmbeddedMessages(out) + markerSuffix + trail;
 }
 
 function skipText(el: Element | null): boolean {

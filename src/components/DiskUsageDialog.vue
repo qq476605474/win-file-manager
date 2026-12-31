@@ -15,7 +15,9 @@
         <div class="disk-actions">
           <n-button size="small" :disabled="loading" @click="chooseFolder">选择文件夹…</n-button>
           <n-button v-if="loading" size="small" @click="cancelScan">取消扫描</n-button>
-          <n-button v-else size="small" :loading="loading" @click="startScan(root)">重新扫描</n-button>
+          <n-button v-else size="small" :loading="loading" @click="startScan(root)">
+            {{ hasScanned || report ? '重新扫描' : '开始扫描' }}
+          </n-button>
           <n-button size="small" :disabled="!report || loading" @click="exportReport">导出 CSV</n-button>
         </div>
       </div>
@@ -250,10 +252,41 @@
           部分位置无法读取（{{ report.errors.length }}）：{{ report.errors[0] }}
         </div>
       </template>
+      <div v-else class="disk-idle">
+        <n-empty size="small" description="尚未扫描，点击“开始扫描”分析所选位置" />
+      </div>
     </div>
     <template #footer>
       <div class="modal-footer">
         <n-button @click="close">关闭</n-button>
+      </div>
+    </template>
+  </n-modal>
+
+  <n-modal
+    :show="deleteConfirmOpen"
+    preset="card"
+    title="永久删除"
+    style="width: 440px"
+    :mask-closable="false"
+    :closable="!deleteConfirmDeleting"
+    :close-on-esc="!deleteConfirmDeleting"
+    @update:show="(v: boolean) => !v && !deleteConfirmDeleting && (deleteConfirmOpen = false)"
+  >
+    <div class="cleaner-confirm-text">{{ deleteConfirmContent }}</div>
+    <template #footer>
+      <div class="modal-footer cleaner-confirm-footer">
+        <n-button :disabled="deleteConfirmDeleting" @click="deleteConfirmOpen = false">
+          取消
+        </n-button>
+        <n-button
+          type="primary"
+          :loading="deleteConfirmDeleting"
+          :disabled="deleteConfirmDeleting"
+          @click="runDeleteConfirm"
+        >
+          {{ deleteConfirmDeleting ? '删除中…' : '永久删除' }}
+        </n-button>
       </div>
     </template>
   </n-modal>
@@ -279,11 +312,11 @@ import { useUiStore } from '../stores/ui';
 import { useSettingsStore } from '../stores/settings';
 import { useActiveFs } from '../stores/pane';
 import { api, extractError, pickDirectory, pickSavePath } from '../services/api';
-import { dialog, message } from '../services/feedback';
+import { message } from '../services/feedback';
 import { iconComponent } from '../icons';
 import { formatDate, formatSize } from '../utils/format';
 import { t } from '../utils/i18n';
-import { basename, isLocalFsPath, parentPath, TRASH_PATH } from '../utils/path';
+import { basename, isLocalFsPath, isPathWithin, parentPath, TRASH_PATH } from '../utils/path';
 import { writeClipboardText } from '../utils/inputClipboard';
 import type {
   DiskUsageChild,
@@ -299,6 +332,7 @@ const unit1024 = computed(() => settingsStore.settings.unit1024);
 
 const root = ref('');
 const loading = ref(false);
+const hasScanned = ref(false);
 const error = ref('');
 const report = ref<DiskUsageReport | null>(null);
 const scanned = ref(0);
@@ -449,6 +483,7 @@ async function startScan(dir: string) {
   const token = ++scanToken;
   root.value = target;
   loading.value = true;
+  hasScanned.value = true;
   error.value = '';
   scanned.value = 0;
   currentPath.value = '';
@@ -483,7 +518,15 @@ async function cancelScan() {
 
 async function chooseFolder() {
   const dir = await pickDirectory('选择要分析的文件夹');
-  if (dir) void startScan(dir);
+  if (!dir) return;
+  root.value = dir;
+  report.value = null;
+  error.value = '';
+  hasScanned.value = false;
+  tab.value = 'overview';
+  checkedLarge.value = [];
+  checkedEmpty.value = [];
+  resetChildrenState();
 }
 
 function scanChild(path: string) {
@@ -508,27 +551,142 @@ async function copyPathText(path: string) {
   message.success('已复制路径');
 }
 
-function confirmDeleteFolder(path: string, name: string, size: number) {
-  dialog.warning({
-    title: '永久删除',
-    content: `确定要永久删除文件夹「${name}」吗？占用 ${formatSize(size, unit1024.value)}，删除后无法恢复。`,
-    positiveText: '永久删除',
-    negativeText: '取消',
-    onPositiveClick: async () => {
-      try {
-        await api.permanentDelete([path]);
-        message.success('已删除');
-        window.dispatchEvent(new Event('fm:refresh-all'));
-        void startScan(root.value);
-      } catch (e) {
-        message.error(extractError(e));
+interface DeletedDiskItem {
+  path: string;
+  size: number;
+  fileCount: number;
+  isDir: boolean;
+}
+
+function sameDiskPath(a: string, b: string): boolean {
+  return isPathWithin(a, b) && isPathWithin(b, a);
+}
+
+function isStrictInside(p: string, parent: string): boolean {
+  return !sameDiskPath(p, parent) && isPathWithin(p, parent);
+}
+
+function applyDeleteToChildList(
+  list: DiskUsageChild[],
+  item: DeletedDiskItem
+): DiskUsageChild[] {
+  const out: DiskUsageChild[] = [];
+  for (const c of list) {
+    if (sameDiskPath(c.path, item.path) || isStrictInside(c.path, item.path)) {
+      continue;
+    }
+    if (isStrictInside(item.path, c.path)) {
+      c.size = Math.max(0, c.size - item.size);
+      c.fileCount = Math.max(0, c.fileCount - item.fileCount);
+      const kids = childCache[c.path];
+      if (kids) childCache[c.path] = applyDeleteToChildList(kids, item);
+    }
+    out.push(c);
+  }
+  return out;
+}
+
+/** 删除后只更新本地已分析结果，不重新全盘扫描 */
+function applyDeletedItems(items: DeletedDiskItem[]) {
+  const r = report.value;
+  if (!r || !items.length) return;
+  for (const item of items) {
+    if (item.isDir) {
+      const dirsUnder = r.dirs.filter(
+        (d) => sameDiskPath(d.path, item.path) || isStrictInside(d.path, item.path)
+      ).length;
+      r.totalDirs = Math.max(0, r.totalDirs - Math.max(1, dirsUnder));
+    }
+    r.totalSize = Math.max(0, r.totalSize - item.size);
+    r.totalFiles = Math.max(0, r.totalFiles - item.fileCount);
+    r.children = applyDeleteToChildList(r.children, item);
+    const dirs: DiskUsageDir[] = [];
+    for (const d of r.dirs) {
+      if (sameDiskPath(d.path, item.path) || isStrictInside(d.path, item.path)) continue;
+      if (isStrictInside(item.path, d.path)) {
+        d.size = Math.max(0, d.size - item.size);
+        d.fileCount = Math.max(0, d.fileCount - item.fileCount);
       }
-    },
-  });
+      dirs.push(d);
+    }
+    r.dirs = dirs;
+    r.largeFiles = r.largeFiles.filter(
+      (f) => !sameDiskPath(f.path, item.path) && !isStrictInside(f.path, item.path)
+    );
+    r.emptyDirs = r.emptyDirs.filter(
+      (p) => !sameDiskPath(p, item.path) && !isStrictInside(p, item.path)
+    );
+    for (const k of Object.keys(childCache)) {
+      if (sameDiskPath(k, item.path) || isStrictInside(k, item.path)) {
+        delete childCache[k];
+        expandedPaths.delete(k);
+        loadingPaths.delete(k);
+      }
+    }
+    expandedPaths.delete(item.path);
+    loadingPaths.delete(item.path);
+  }
+  const keepChecked = (list: string[]) =>
+    list.filter(
+      (p) =>
+        !items.some((item) => sameDiskPath(p, item.path) || isStrictInside(p, item.path))
+    );
+  checkedLarge.value = keepChecked(checkedLarge.value);
+  checkedEmpty.value = keepChecked(checkedEmpty.value);
+  const clamp = (page: { value: number }, total: number) => {
+    const max = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    if (page.value > max) page.value = max;
+  };
+  clamp(childPage, flatChildRows.value.length);
+  clamp(largePage, r.largeFiles.length);
+  clamp(emptyPage, r.emptyDirs.length);
+  clamp(dirPage, r.dirs.length);
+}
+
+const deleteConfirmOpen = ref(false);
+const deleteConfirmDeleting = ref(false);
+const deleteConfirmItems = ref<DeletedDiskItem[]>([]);
+const deleteConfirmContent = ref('');
+
+function openDeleteConfirm(items: DeletedDiskItem[], content: string) {
+  deleteConfirmItems.value = items;
+  deleteConfirmContent.value = content;
+  deleteConfirmOpen.value = true;
+}
+
+async function runDeleteConfirm() {
+  if (deleteConfirmDeleting.value) return;
+  const items = deleteConfirmItems.value;
+  if (!items.length) {
+    deleteConfirmOpen.value = false;
+    return;
+  }
+  deleteConfirmDeleting.value = true;
+  try {
+    await api.permanentDelete(items.map((i) => i.path));
+    message.success(
+      items.length === 1 && items[0].isDir ? '已删除' : `已删除 ${items.length} 项`
+    );
+    window.dispatchEvent(new Event('fm:refresh-all'));
+    applyDeletedItems(items);
+    deleteConfirmOpen.value = false;
+  } catch (e) {
+    message.error(extractError(e));
+  } finally {
+    deleteConfirmDeleting.value = false;
+  }
+}
+
+function confirmDeleteFolder(path: string, name: string, size: number, fileCount: number) {
+  const item: DeletedDiskItem = { path, size, fileCount, isDir: true };
+  openDeleteConfirm(
+    [item],
+    `确定要永久删除文件夹「${name}」吗？占用 ${formatSize(size, unit1024.value)}，删除后无法恢复。`
+  );
 }
 
 function deleteChild(c: DiskUsageChild) {
-  confirmDeleteFolder(c.path, c.name, c.size);
+  confirmDeleteFolder(c.path, c.name, c.size, c.fileCount);
 }
 
 async function locate(path: string, isDir: boolean) {
@@ -545,24 +703,12 @@ async function locate(path: string, isDir: boolean) {
   }
 }
 
-function confirmDelete(paths: string[], onDone: () => void) {
-  if (!paths.length) return;
-  dialog.warning({
-    title: '永久删除',
-    content: `确定要永久删除选中的 ${paths.length} 项吗？此操作不可恢复。`,
-    positiveText: '永久删除',
-    negativeText: '取消',
-    onPositiveClick: async () => {
-      try {
-        await api.permanentDelete(paths);
-        message.success(`已删除 ${paths.length} 项`);
-        window.dispatchEvent(new Event('fm:refresh-all'));
-        onDone();
-      } catch (e) {
-        message.error(extractError(e));
-      }
-    },
-  });
+function confirmDeleteItems(items: DeletedDiskItem[]) {
+  if (!items.length) return;
+  openDeleteConfirm(
+    items,
+    `确定要永久删除选中的 ${items.length} 项吗？此操作不可恢复。`
+  );
 }
 
 function largeRowKey(r: DiskUsageFile) {
@@ -584,13 +730,22 @@ function onEmptyChecked(keys: Array<string | number>) {
 }
 
 function deleteSelectedLarge() {
-  const paths = [...checkedLarge.value];
-  confirmDelete(paths, () => void startScan(root.value));
+  const rows = report.value?.largeFiles || [];
+  const items: DeletedDiskItem[] = [...checkedLarge.value].map((p) => {
+    const f = rows.find((x) => x.path === p);
+    return { path: p, size: f?.size || 0, fileCount: 1, isDir: false };
+  });
+  confirmDeleteItems(items);
 }
 
 function deleteSelectedEmpty() {
-  const paths = [...checkedEmpty.value];
-  confirmDelete(paths, () => void startScan(root.value));
+  const items: DeletedDiskItem[] = [...checkedEmpty.value].map((p) => ({
+    path: p,
+    size: 0,
+    fileCount: 0,
+    isDir: true,
+  }));
+  confirmDeleteItems(items);
 }
 
 function csvCell(v: unknown): string {
@@ -707,7 +862,10 @@ const largeColumns: DataTableColumns<DiskUsageFile> = [
             size: 'tiny',
             quaternary: true,
             type: 'error',
-            onClick: () => confirmDelete([row.path], () => void startScan(root.value)),
+            onClick: () =>
+            confirmDeleteItems([
+              { path: row.path, size: row.size, fileCount: 1, isDir: false },
+            ]),
           },
           { default: () => '删除' }
         ),
@@ -748,7 +906,10 @@ const emptyColumns: DataTableColumns<{ path: string; name: string }> = [
             size: 'tiny',
             quaternary: true,
             type: 'error',
-            onClick: () => confirmDelete([row.path], () => void startScan(root.value)),
+            onClick: () =>
+              confirmDeleteItems([
+                { path: row.path, size: 0, fileCount: 0, isDir: true },
+              ]),
           },
           { default: () => '删除' }
         ),
@@ -806,7 +967,7 @@ const dirColumns: DataTableColumns<DiskUsageDir> = [
             size: 'tiny',
             quaternary: true,
             type: 'error',
-            onClick: () => confirmDeleteFolder(row.path, row.name, row.size),
+            onClick: () => confirmDeleteFolder(row.path, row.name, row.size, row.fileCount),
           },
           { default: () => '删除' }
         ),
@@ -835,15 +996,21 @@ watch(
     const target = ui.diskUsage.root || fs.home || (await api.getHome());
     // 同一路径关闭再打开时保留上一次扫描结果；路径变化才重新分析
     if (report.value && root.value === target && !error.value) {
+      hasScanned.value = true;
       for (const p of Array.from(expandedPaths)) {
         if (!childCache[p]) void fetchChildChildren(p);
       }
       return;
     }
+    root.value = target;
     tab.value = 'overview';
     report.value = null;
     error.value = '';
-    void startScan(target);
+    hasScanned.value = false;
+    checkedLarge.value = [];
+    checkedEmpty.value = [];
+    resetChildrenState();
+    // 不自动扫描，等待用户点击“开始扫描”
   }
 );
 

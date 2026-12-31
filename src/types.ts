@@ -538,3 +538,62 @@ export interface CompareSyncResult {
   copied: number;
   errors: string[];
 }
+
+export interface CleanerFile {
+  path: string;
+  name: string;
+  size: number;
+  modified: number;
+}
+
+export interface CleanerChild {
+  path: string;
+  name: string;
+  isDir: boolean;
+  size: number;
+  fileCount: number;
+  modified: number;
+}
+
+export interface CleanerItem {
+  path: string;
+  name: string;
+  ruleId: string;
+  ruleLabel: string;
+  size: number;
+  fileCount: number;
+  isDir: boolean;
+  files: CleanerFile[];
+}
+
+export interface CleanerCategory {
+  id: string;
+  name: string;
+  description: string;
+  items: CleanerItem[];
+  totalSize: number;
+  fileCount: number;
+}
+
+export interface CleanerReport {
+  categories: CleanerCategory[];
+  totalSize: number;
+  totalFiles: number;
+  scanned: number;
+  cancelled: boolean;
+  durationMs: number;
+  errors: string[];
+}
+
+export interface CleanerCleanFailure {
+  path: string;
+  error: string;
+}
+
+export interface CleanerCleanResult {
+  freedSize: number;
+  deletedFiles: number;
+  cleanedItems: number;
+  trashedItems: number;
+  failed: CleanerCleanFailure[];
+}
